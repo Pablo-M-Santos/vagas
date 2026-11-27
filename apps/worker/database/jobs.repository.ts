@@ -1,26 +1,10 @@
-import { PrismaClient } from "@prisma/client";
-import { PrismaLibSQL } from "@prisma/adapter-libsql";
-import { createClient } from "@libsql/client";
 import { NormalizedJob } from "../../../packages/domain/src/job";
+import { prisma } from "./client";
 
-function createPrismaInstance() {
-  const url = process.env.TURSO_DATABASE_URL || process.env.DATABASE_URL;
-  const authToken = process.env.TURSO_AUTH_TOKEN;
-
-  if (url && url.startsWith("libsql://")) {
-    const libsql = createClient({
-      url,
-      authToken,
-    });
-    const adapter = new PrismaLibSQL(libsql);
-    return new PrismaClient({ adapter });
-  }
-
-  return new PrismaClient();
-}
-
-const prisma = createPrismaInstance();
-
+/**
+ * Persiste a vaga normalizada. Retorna `true` quando é novidade — é o sinal
+ * usado pelo pipeline para disparar o alerta no Telegram.
+ */
 export async function saveJob(job: NormalizedJob): Promise<boolean> {
   try {
     const existing = await prisma.job.findFirst({
@@ -54,6 +38,8 @@ export async function saveJob(job: NormalizedJob): Promise<boolean> {
           job.description || `${job.title} na empresa ${job.company}`,
         matchedKeywords: keywordsFormatted,
         postedAt: job.postedAt || new Date(),
+        firstSeenAt: new Date(),
+        tenantId: job.tenantId ?? null,
         status: "NEW",
       },
     });
