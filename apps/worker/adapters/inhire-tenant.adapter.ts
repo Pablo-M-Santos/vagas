@@ -62,8 +62,12 @@ export interface InHireTenantConfig {
   seedTenants: string[];
   /** Nomes de empresas para gerar slugs candidatos (env `INHIRE_SEED_COMPANIES`). */
   seedCompanies: string[];
-  /** Liga a descoberta na web aberta. */
+  /** Liga a descoberta na web aberta (chave-mestra). */
   discoveryEnabled: boolean;
+  /** Fontes individuais (permitem desligar só uma delas). */
+  waybackEnabled: boolean;
+  urlscanEnabled: boolean;
+  commonCrawlEnabled: boolean;
   discoveryDomain: string;
   tenantSuffix: string;
   waybackLimit: number;
@@ -126,6 +130,19 @@ function parseListEnv(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Aceita também os nomes usados na primeira tentativa de integração
+ * (`INHIRE_MANUAL_TENANTS`, `INHIRE_SOURCE_TIMEOUT_MS`, etc.) para que um
+ * `.env` antigo continue valendo.
+ */
+function envAlias(env: NodeJS.ProcessEnv, ...names: string[]): string | undefined {
+  for (const name of names) {
+    const value = env[name];
+    if (value !== undefined && value.trim() !== '') return value;
+  }
+  return undefined;
+}
+
 export function normalizeTenant(tenant: string): string {
   return tenant.trim().toLowerCase();
 }
@@ -144,16 +161,32 @@ export function loadInHireTenantConfig(
       : `.${rawSuffix}`
     : `.${discoveryDomain}`;
 
+  // Descoberta ligada por INHIRE_DISCOVERY_ENABLED ou por qualquer fonte antiga ligada.
+  const legacyDiscovery =
+    parseBoolEnv(env.INHIRE_WAYBACK_ENABLED) ||
+    parseBoolEnv(env.INHIRE_URLSCAN_ENABLED) ||
+    parseBoolEnv(env.INHIRE_COMMONCRAWL_ENABLED);
+
   return {
-    timeoutMs: parseIntEnv(env.INHIRE_TIMEOUT_MS, 15000) || 15000,
+    timeoutMs:
+      parseIntEnv(envAlias(env, 'INHIRE_TIMEOUT_MS', 'INHIRE_SOURCE_TIMEOUT_MS'), 15000) || 15000,
     concurrency: parseIntEnv(env.INHIRE_CONCURRENCY, 8) || 8,
-    maxRetries: parseIntEnv(env.INHIRE_MAX_RETRIES, 2) || 2,
-    retryDelayMs: parseIntEnv(env.INHIRE_BASE_BACKOFF_MS, 500),
+    maxRetries:
+      parseIntEnv(envAlias(env, 'INHIRE_MAX_RETRIES', 'INHIRE_SOURCE_MAX_RETRIES'), 2) || 2,
+    retryDelayMs: parseIntEnv(
+      envAlias(env, 'INHIRE_BASE_BACKOFF_MS', 'INHIRE_SOURCE_RETRY_DELAY_MS'),
+      500,
+    ),
     revalidateHours: parseIntEnv(env.INHIRE_REVALIDATE_HOURS, 24),
     maxTenantsPerRun: parseIntEnv(env.INHIRE_MAX_TENANTS_PER_RUN, 200) || 200,
-    seedTenants: parseListEnv(env.INHIRE_SEED_TENANTS).map(normalizeTenant),
+    seedTenants: parseListEnv(
+      envAlias(env, 'INHIRE_SEED_TENANTS', 'INHIRE_MANUAL_TENANTS'),
+    ).map(normalizeTenant),
     seedCompanies: parseListEnv(env.INHIRE_SEED_COMPANIES),
-    discoveryEnabled: parseBoolEnv(env.INHIRE_DISCOVERY_ENABLED),
+    discoveryEnabled: parseBoolEnv(env.INHIRE_DISCOVERY_ENABLED, legacyDiscovery),
+    waybackEnabled: parseBoolEnv(env.INHIRE_WAYBACK_ENABLED, legacyDiscovery),
+    urlscanEnabled: parseBoolEnv(env.INHIRE_URLSCAN_ENABLED, legacyDiscovery),
+    commonCrawlEnabled: parseBoolEnv(env.INHIRE_COMMONCRAWL_ENABLED, legacyDiscovery),
     discoveryDomain,
     tenantSuffix,
     waybackLimit: parseIntEnv(env.INHIRE_WAYBACK_LIMIT, 200000) || 200000,
@@ -564,9 +597,11 @@ export async function discoverTenantSlugs(
     }
   };
 
-  collect(await discoverViaWayback(config, fetchFn), 'WAYBACK');
-  collect(await discoverViaUrlscan(config, fetchFn), 'URLSCAN');
-  collect(await discoverViaCommonCrawl(config, fetchFn), 'COMMON_CRAWL');
+  if (config.waybackEnabled) collect(await discoverViaWayback(config, fetchFn), 'WAYBACK');
+  if (config.urlscanEnabled) collect(await discoverViaUrlscan(config, fetchFn), 'URLSCAN');
+  if (config.commonCrawlEnabled) {
+    collect(await discoverViaCommonCrawl(config, fetchFn), 'COMMON_CRAWL');
+  }
 
   return Array.from(byTenant.values());
 }

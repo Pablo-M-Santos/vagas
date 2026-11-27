@@ -223,11 +223,18 @@ responde 404 (tenant descontinuado). `INACTIVE` sai da rotação de coleta.
 | `INHIRE_TIMEOUT_MS` | `15000` | timeout por requisição |
 | `INHIRE_MAX_RETRIES` / `INHIRE_BASE_BACKOFF_MS` | `2` / `500` | retry com backoff exponencial (429/5xx) |
 | `INHIRE_REVALIDATE_HOURS` | `24` | reservado para revalidação periódica |
-| `INHIRE_DISCOVERY_ENABLED` | `false` | liga Wayback/urlscan/Common Crawl |
+| `INHIRE_DISCOVERY_ENABLED` | `false` | chave-mestra da descoberta |
+| `INHIRE_WAYBACK_ENABLED` / `INHIRE_URLSCAN_ENABLED` / `INHIRE_COMMONCRAWL_ENABLED` | `true` | liga/desliga cada fonte individualmente (só valem com a chave-mestra) |
 | `INHIRE_MAX_NEW_TENANTS_PER_RUN` | `300` | teto de slugs novos validados por rodada |
 | `INHIRE_WAYBACK_LIMIT` / `INHIRE_WAYBACK_MAX_PAGES` | `200000` / `1` | Wayback CDX |
 | `INHIRE_URLSCAN_SIZE` / `INHIRE_URLSCAN_MAX_PAGES` / `INHIRE_URLSCAN_API_KEY` | `100` / `6` / vazio | urlscan.io (a chave é opcional) |
 | `INHIRE_COMMONCRAWL_INDEXES` | `12` | quantos índices do Common Crawl varer |
+
+**Nomes aceitos por compatibilidade** (primeira tentativa de integração, já presente em
+`.env`): `INHIRE_MANUAL_TENANTS` (→ `INHIRE_SEED_TENANTS`), `INHIRE_SOURCE_TIMEOUT_MS`
+(→ `INHIRE_TIMEOUT_MS`), `INHIRE_SOURCE_MAX_RETRIES` (→ `INHIRE_MAX_RETRIES`),
+`INHIRE_SOURCE_RETRY_DELAY_MS` (→ `INHIRE_BASE_BACKOFF_MS`). Se só os `*_ENABLED` antigos
+estiverem definidos, eles ligam a descoberta automaticamente.
 
 ---
 
