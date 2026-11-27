@@ -1,1 +1,588 @@
-import axios from 'axios';\nimport { InHireDiscoveryOrigin } from '../types/inhire-types';\n\nexport type ValidationOutcome =\n  | 'VALID'\n  | 'NOT_FOUND'\n  | 'TRANSIENT_ERROR'\n  | 'REQUEST_ERROR'\n  | 'SKIPPED';\n\nexport interface ValidationResult {\n  tenant: string;\n  outcome: ValidationOutcome;\n  tenantName?: string;\n  jobsCount?: number;\n  error?: string;\n  attempts: number;\n}\n\nexport interface InHireHttpClient {\n  get(\n    url: string,\n    config?: Record<string, unknown>,\n  ): Promise<{ status: number; data: unknown }>;\n}\n\nexport type FetchLike = (\n  url: string,\n  init?: Record<string, unknown>,\n) => Promise<{\n  ok: boolean;\n  status: number;\n  text(): Promise<string>;\n  json(): Promise<unknown>;\n}>;\n\nexport interface TenantRecord {\n  id: string;\n  tenant: string;\n  status: string;\n  discoveryOrigin: string;\n  firstSeenAt: Date | null;\n  lastValidatedAt: Date | null;\n  validationError: string | null;\n}\n\nexport interface TenantDelegate {\n  findUnique(args: { where: { tenant: string } }): Promise<TenantRecord | null>;\n  upsert(args: {\n    where: { tenant: string };\n    update: Record<string, unknown>;\n    create: Record<string, unknown>;\n  }): Promise<TenantRecord>;\n}\n\nexport interface InHireTenantConfig {\n  revalidateHours: number;\n  maxRetries: number;\n  baseBackoffMs: number;\n  timeoutMs: number;\n  discoveryDomain: string;\n  tenantSuffix: string;\n  baseDomains: string[];\n  enableWayback: boolean;\n  enableUrlscan: boolean;\n  enableCommonCrawl: boolean;\n  urlscanApiKey?: string;\n  urlscanSize: number;\n  urlscanMaxPages: number;\n  urlscanPageDelayMs: number;\n  waybackMaxPages: number;\n  waybackLimit: number;\n  commonCrawlIndexes: number;\n  commonCrawlPageDelayMs: number;\n  sourceMaxRetries: number;\n  sourceRetryDelayMs: number;\n}\n\nexport function normalizeTenant(tenant: string): string {\n  return tenant.trim().toLowerCase();\n}\n\nfunction timeoutSignal(ms: number): AbortSignal | undefined {\n  return typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal\n    ? AbortSignal.timeout(ms)\n    : undefined;\n}\n\nasync function fetchSource(\n  url: string,\n  fetchFn: FetchLike,\n  config: InHireTenantConfig,\n  init: Record<string, unknown> = {},\n): Promise<Awaited<ReturnType<FetchLike>> | null> {\n  const attempts = Math.max(1, config.sourceMaxRetries);\n  for (let attempt = 1; attempt <= attempts; attempt++) {\n    try {\n      const res = await fetchFn(url, { ...init, signal: timeoutSignal(config.sourceTimeoutMs) });\n      if ((res.status === 429 || (res.status >= 500 && res.status < 600)) && attempt < attempts) {\n        await sleep(config.sourceRetryDelayMs * Math.pow(2, attempt - 1));\n        continue;\n      }\n      return res;\n    } catch (err) {\n      console.warn(\n        `[INHIRE-TENANT] Fonte falhou (tentativa ${attempt}/${attempts}): ${(err as Error).message}`,\n      );\n      if (attempt < attempts) {\n        await sleep(config.sourceRetryDelayMs * Math.pow(2, attempt - 1));\n        continue;\n      }\n      return null;\n    }\n  }\n  return null;\n}\n\nfunction sleep(ms: number): Promise<void> {\n  return new Promise((resolve) => setTimeout(resolve, ms));\n}\n\nexport const INHIRE_INFRA_SLUGS = new Set([\n  'www', 'api', 'auth', 'app', 'status', 'mcp', 'mcp-dev', 'inhub', 'login',\n  'admin', 'inhire-admin', 'saml-setup', 'sso-setup', 'preview', 'senior',\n  'files', 'portal', 'board', 'people', 'new', 'novo', 'conteudo', 'docs',\n  'email', 'lp', 'hub', 'webinar', 'analytics', 'analytics-ss',\n]);\n\nexport function extractTenantSlug(input: string, tenantSuffix = '.inhire.app'): string | null {\n  if (typeof input !== 'string') return null;\n  const raw = input.trim();\n  if (!raw) return null;\n  let host = raw;\n  if (/^[a-z][a-z0-9+.-]*:\\/\\//i.test(raw)) {\n    try {\n      host = new URL(raw).hostname;\n    } catch {\n      return null;\n    }\n  } else if (raw.includes('/')) {\n    try {\n      host = new URL(`https://${raw}`).hostname;\n    } catch {\n      return null;\n    }\n  }\n  host = host.toLowerCase().replace(/\\.$/, '');\n  const suffix = (tenantSuffix.startsWith('.') ? tenantSuffix : `.${tenantSuffix}`).toLowerCase();\n  if (!host.endsWith(suffix)) return null;\n  const slug = host.slice(0, host.length - suffix.length);\n  if (!slug || slug.includes('.') || !/^[a-z0-9-]+$/.test(slug)) return null;\n  if (slug.length < 2 || INHIRE_INFRA_SLUGS.has(slug)) return null;\n  return slug;\n}\n\nexport function parseIntEnv(value: string | undefined, fallback: number): number {\n  const n = Number(value);\n  return Number.isFinite(n) && n >= 0 ? n : fallback;\n}\n\nfunction parseBoolEnv(value: string | undefined): boolean {\n  return value === 'true' || value === '1';\n}\n\nexport function loadInHireTenantConfig(): InHireTenantConfig {\n  const discoveryDomain = (process.env.INHIRE_DISCOVERY_DOMAIN || 'inhire.app')\n    .trim()\n    .toLowerCase()\n    .replace(/^\\./, '');\n  const envSuffix = process.env.INHIRE_TENANT_SUFFIX?.trim().toLowerCase();\n  const tenantSuffix = envSuffix\n    ? envSuffix.startsWith('.')\n      ? envSuffix\n      : `.${envSuffix}`\n    : `.${discoveryDomain}`;\n\n  return {\n    revalidateHours: parseIntEnv(process.env.INHIRE_REVALIDATE_HOURS, 24),\n    maxRetries: parseIntEnv(process.env.INHIRE_MAX_RETRIES, 3) || 3,\n    baseBackoffMs: parseIntEnv(process.env.INHIRE_BASE_BACKOFF_MS, 1000),\n    timeoutMs: parseIntEnv(process.env.INHIRE_TIMEOUT_MS, 15000),\n    discoveryDomain,\n    tenantSuffix,\n    baseDomains: (process.env.INHIRE_BASE_DOMAINS || '')\n      .split(',')\n      .map((d) => d.trim())\n      .filter(Boolean),\n    enableWayback: parseBoolEnv(process.env.INHIRE_WAYBACK_ENABLED),\n    enableUrlscan: parseBoolEnv(process.env.INHIRE_URLSCAN_ENABLED),\n    enableCommonCrawl: parseBoolEnv(process.env.INHIRE_COMMONCRAWL_ENABLED),\n    urlscanApiKey: process.env.INHIRE_URLSCAN_API_KEY?.trim() || undefined,\n    urlscanSize: parseIntEnv(process.env.INHIRE_URLSCAN_SIZE, 100) || 100,\n    urlscanMaxPages: parseIntEnv(process.env.INHIRE_URLSCAN_MAX_PAGES, 6) || 6,\n    urlscanPageDelayMs: parseIntEnv(process.env.INHIRE_URLSCAN_PAGE_DELAY_MS, 1500),\n    waybackMaxPages: parseIntEnv(process.env.INHIRE_WAYBACK_MAX_PAGES, 1) || 1,\n    waybackLimit: parseIntEnv(process.env.INHIRE_WAYBACK_LIMIT, 200000) || 200000,\n    commonCrawlIndexes: parseIntEnv(process.env.INHIRE_COMMONCRAWL_INDEXES, 12) || 12,\n    commonCrawlPageDelayMs: parseIntEnv(process.env.INHIRE_COMMONCRAWL_DELAY_MS, 300),\n    sourceMaxRetries: parseIntEnv(process.env.INHIRE_SOURCE_MAX_RETRIES, 2) || 2,\n    sourceRetryDelayMs: parseIntEnv(process.env.INHIRE_SOURCE_RETRY_DELAY_MS, 500),\n  };\n}\n\n// Descoberta via Wayback Machine CDX API\n\nexport async function discoverViaWayback(\n  fetchFn: FetchLike,\n  config: InHireTenantConfig,\n): Promise<string[]> {\n  const tenants = new Set<string>();\n  const wildcard = `*.${config.discoveryDomain}`;\n  const baseParams =\n    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(wildcard)}` +\n    `&output=json&fl=original&collapse=urlkey&limit=${config.waybackLimit}`;\n\n  let totalPages = 1;\n  const numRes = await fetchSource(`${baseParams}&showNumPages=true`, fetchFn, config);\n  if (numRes?.ok) {\n    try {\n      const parsed = parseInt((await numRes.text()).trim(), 10);\n      if (Number.isFinite(parsed) && parsed > 0) totalPages = parsed;\n    } catch {\n      // mantém 1 página\n    }\n  }\n\n  const pagesToFetch = Math.max(1, Math.min(totalPages, config.waybackMaxPages));\n\n  for (let page = 0; page < pagesToFetch; page++) {\n    const res = await fetchSource(`${baseParams}&page=${page}`, fetchFn, config);\n    if (!res) continue;\n    if (!res.ok) {\n      console.warn(`[INHIRE-TENANT] Wayback page ${page} falhou: HTTP ${res.status}`);\n      continue;\n    }\n    let rows: unknown;\n    try {\n      rows = await res.json();\n    } catch {\n      continue;\n    }\n    if (!Array.isArray(rows)) continue;\n\n    for (const row of rows) {\n      const original = Array.isArray(row) ? row[0] : row;\n      if (typeof original !== 'string' || original === 'original') continue;\n      const tenant = extractTenantSlug(original, config.tenantSuffix);\n      if (tenant) tenants.add(tenant);\n    }\n  }\n\n  return Array.from(tenants);\n}\n\n// Descoberta via URLScan.io public search API\n\nexport async function discoverViaUrlscan(\n  fetchFn: FetchLike,\n  config: InHireTenantConfig,\n): Promise<string[]> {\n  const tenants = new Set<string>();\n  const base =\n    `https://urlscan.io/api/v1/search?q=${encodeURIComponent(`domain:${config.discoveryDomain}`)}` +\n    `&size=${config.urlscanSize}`;\n\n  const headers: Record<string, string> = { Accept: 'application/json' };\n  if (config.urlscanApiKey) headers['api-key'] = config.urlscanApiKey;\n\n  let after = '';\n  const maxPages = Math.max(1, config.urlscanMaxPages);\n\n  for (let page = 0; page < maxPages; page++) {\n    const url = base + (after ? `&search_after=${encodeURIComponent(after)}` : '');\n    const res = await fetchSource(url, fetchFn, config, { headers });\n    if (!res) break;\n    if (res.status === 429) {\n      console.warn('[INHIRE-TENANT] URLScan rate limit (429); encerrando fonte');\n      break;\n    }\n    if (!res.ok) {\n      console.warn(`[INHIRE-TENANT] URLScan falhou: HTTP ${res.status}`);\n      break;\n    }\n\n    let data: {\n      results?: Array<{\n        sort?: unknown;\n        page?: { domain?: string; url?: string };\n        task?: { url?: string };\n        url?: string;\n      }>;\n    };\n    try {\n      data = (await res.json()) as typeof data;\n    } catch {\n      break;\n    }\n\n    const results = Array.isArray(data?.results) ? data.results : [];\n    for (const result of results) {\n      for (const candidate of [result.page?.domain, result.page?.url, result.task?.url, result.url]) {\n        if (typeof candidate !== 'string') continue;\n        const tenant = extractTenantSlug(candidate, config.tenantSuffix);\n        if (tenant) tenants.add(tenant);\n      }\n    }\n\n    if (results.length < config.urlscanSize) break;\n    const lastSort = results[results.length - 1]?.sort;\n    if (!Array.isArray(lastSort) || lastSort.length === 0) break;\n    after = lastSort.join(',');\n    if (page < maxPages - 1) await sleep(config.urlscanPageDelayMs);\n  }\n\n  return Array.from(tenants);\n}\n\n// Descoberta via Common Crawl index\n\nexport async function discoverViaCommonCrawl(\n  fetchFn: FetchLike,\n  config: InHireTenantConfig,\n): Promise<string[]> {\n  const tenants = new Set<string>();\n\n  const collRes = await fetchSource('https://index.commoncrawl.org/collinfo.json', fetchFn, config);\n  if (!collRes?.ok) {\n    console.warn('[INHIRE-TENANT] CommonCrawl collinfo indisponível; pulando fonte');\n    return [];\n  }\n\n  let info: unknown;\n  try {\n    info = await collRes.json();\n  } catch {\n    return [];\n  }\n  if (!Array.isArray(info)) return [];\n\n  const indexes = info\n    .slice(0, Math.max(1, config.commonCrawlIndexes))\n    .map((entry) => {\n      if (entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string') {\n        return (entry as { id: string }).id;\n      }\n      return null;\n    })\n    .filter((id): id is string => Boolean(id));\n\n  for (let i = 0; i < indexes.length; i++) {\n    const index = indexes[i];\n    const url =\n      `https://index.commoncrawl.org/${encodeURIComponent(index)}-index` +\n      `?url=${encodeURIComponent(`*.${config.discoveryDomain}`)}&output=json&fl=url`;\n\n    const res = await fetchSource(url, fetchFn, config);\n    if (!res || !res.ok) {\n      console.warn(`[INHIRE-TENANT] CommonCrawl ${index} indisponível; seguindo`);\n      continue;\n    }\n\n    let text: string;\n    try {\n      text = await res.text();\n    } catch {\n      continue;\n    }\n\n    for (const line of text.split(/\\r?\\n/)) {\n      const trimmed = line.trim();\n      if (!trimmed) continue;\n      try {\n        const row = JSON.parse(trimmed) as { url?: unknown };\n        if (typeof row.url === 'string') {\n          const tenant = extractTenantSlug(row.url, config.tenantSuffix);\n          if (tenant) tenants.add(tenant);\n        }\n      } catch {\n        // linha inválida (ex.: mensagem de erro do índice)\n      }\n    }\n\n    if (i < indexes.length - 1) await sleep(config.commonCrawlPageDelayMs);\n  }\n\n  return Array.from(tenants);\n}\n
+/**
+ * Descoberta e validação de tenants InHire.
+ *
+ * A InHire não tem busca global nem lista pública de clientes: cada empresa é
+ * um tenant (`<slug>.inhire.app`) e a única forma de saber se o tenant existe
+ * é perguntar para a API pública passando o header `X-Tenant`.
+ *
+ * Este módulo cuida de:
+ *   1. colher slugs candidatos da web aberta (Wayback CDX, urlscan, Common Crawl);
+ *   2. gerar slugs prováveis a partir de nomes de empresa (chute por variações);
+ *   3. validar cada slug contra a API (200 + tenantName = existe; 404 = não existe).
+ *
+ * A coleta das vagas de cada tenant fica em `inhire.adapter.ts`.
+ */
+
+import {
+  INHIRE_API_URL,
+  INHIRE_BASE_HEADERS,
+  INHIRE_TENANT_HEADER,
+  InHireApiResponse,
+  InHireDiscoveryOrigin,
+  InHireJob,
+} from '../types/inhire-types';
+
+/** Subconjunto de `fetch` usado aqui — permite injetar um mock nos testes. */
+export type FetchLike = (
+  url: string,
+  init?: Record<string, unknown>,
+) => Promise<{
+  ok: boolean;
+  status: number;
+  text(): Promise<string>;
+  json(): Promise<unknown>;
+}>;
+
+export type TenantParseOutcome = 'VALID' | 'NOT_FOUND' | 'ERROR';
+
+export interface TenantPageResult {
+  tenant: string;
+  outcome: TenantParseOutcome;
+  /** Nome fantasia da empresa no InHire (`tenantName`). */
+  tenantName?: string;
+  jobs: InHireJob[];
+  status?: number;
+  error?: string;
+}
+
+export interface InHireTenantConfig {
+  /** Timeout por requisição. */
+  timeoutMs: number;
+  /** Requisições simultâneas contra a API. */
+  concurrency: number;
+  /** Tentativas por tenant antes de desistir. */
+  maxRetries: number;
+  /** Base do backoff exponencial entre tentativas. */
+  retryDelayMs: number;
+  /** Idade mínima (em horas) para revalidar um tenant já validado. */
+  revalidateHours: number;
+  /** Quantos tenants coletar por execução (rotação por `lastCollectedAt`). */
+  maxTenantsPerRun: number;
+  /** Tenants explícitos (env `INHIRE_SEED_TENANTS`). */
+  seedTenants: string[];
+  /** Nomes de empresas para gerar slugs candidatos (env `INHIRE_SEED_COMPANIES`). */
+  seedCompanies: string[];
+  /** Liga a descoberta na web aberta. */
+  discoveryEnabled: boolean;
+  discoveryDomain: string;
+  tenantSuffix: string;
+  waybackLimit: number;
+  waybackMaxPages: number;
+  urlscanSize: number;
+  urlscanMaxPages: number;
+  urlscanPageDelayMs: number;
+  urlscanApiKey?: string;
+  commonCrawlIndexes: number;
+  commonCrawlPageDelayMs: number;
+  /** Teto de slugs novos validados por execução (protege a API). */
+  maxNewTenantsPerRun: number;
+}
+
+export type InHireDiscoverySource = 'WAYBACK' | 'URLSCAN' | 'COMMON_CRAWL';
+
+export interface DiscoveredTenant {
+  tenant: string;
+  origin: InHireDiscoverySource;
+}
+
+/** Slugs que existem em `*.inhire.app` mas não são carreiras de cliente. */
+export const INHIRE_INFRA_SLUGS = new Set([
+  'www', 'api', 'auth', 'app', 'status', 'mcp', 'mcp-dev', 'inhub', 'login',
+  'admin', 'inhire-admin', 'saml-setup', 'sso-setup', 'preview', 'senior',
+  'files', 'portal', 'board', 'people', 'new', 'novo', 'conteudo', 'docs',
+  'email', 'lp', 'hub', 'webinar', 'analytics', 'analytics-ss',
+]);
+
+/** Palavras genéricas que não identificam uma empresa sozinhas. */
+const GENERIC_TOKENS = new Set([
+  'sa', 's', 'a', 'ltda', 'me', 'eireli', 'group', 'grupo', 'the', 'company',
+  'co', 'tecnologia', 'tech', 'brasil', 'brazil', 'do', 'de', 'da', 'dos',
+  'das', 'and', 'solutions', 'software', 'digital', 'inc', 'holding',
+  'participacoes', 'banco', 'consultoria', 'consulting', 'saude', 'educacao',
+  'servicos', 'sistemas', 'seguros', 'energia', 'capital', 'ventures', 'labs',
+  'lab', 'data', 'dados', 'technology', 'solucoes', 'engenharia', 'industria',
+  'comercio', 'comercial', 'agro', 'pay', 'app', 'cloud', 'global', 'partners',
+  'advogados', 'advocacia', 'corporate', 'gov', 'store', 'it', 'rh',
+]);
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function parseIntEnv(value: string | undefined, fallback: number): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+function parseBoolEnv(value: string | undefined, fallback = false): boolean {
+  if (value === undefined || value.trim() === '') return fallback;
+  return value === 'true' || value === '1';
+}
+
+function parseListEnv(value: string | undefined): string[] {
+  return (value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function normalizeTenant(tenant: string): string {
+  return tenant.trim().toLowerCase();
+}
+
+export function loadInHireTenantConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): InHireTenantConfig {
+  const discoveryDomain = (env.INHIRE_DISCOVERY_DOMAIN || 'inhire.app')
+    .trim()
+    .toLowerCase()
+    .replace(/^\./, '');
+  const rawSuffix = env.INHIRE_TENANT_SUFFIX?.trim().toLowerCase();
+  const tenantSuffix = rawSuffix
+    ? rawSuffix.startsWith('.')
+      ? rawSuffix
+      : `.${rawSuffix}`
+    : `.${discoveryDomain}`;
+
+  return {
+    timeoutMs: parseIntEnv(env.INHIRE_TIMEOUT_MS, 15000) || 15000,
+    concurrency: parseIntEnv(env.INHIRE_CONCURRENCY, 8) || 8,
+    maxRetries: parseIntEnv(env.INHIRE_MAX_RETRIES, 2) || 2,
+    retryDelayMs: parseIntEnv(env.INHIRE_BASE_BACKOFF_MS, 500),
+    revalidateHours: parseIntEnv(env.INHIRE_REVALIDATE_HOURS, 24),
+    maxTenantsPerRun: parseIntEnv(env.INHIRE_MAX_TENANTS_PER_RUN, 200) || 200,
+    seedTenants: parseListEnv(env.INHIRE_SEED_TENANTS).map(normalizeTenant),
+    seedCompanies: parseListEnv(env.INHIRE_SEED_COMPANIES),
+    discoveryEnabled: parseBoolEnv(env.INHIRE_DISCOVERY_ENABLED),
+    discoveryDomain,
+    tenantSuffix,
+    waybackLimit: parseIntEnv(env.INHIRE_WAYBACK_LIMIT, 200000) || 200000,
+    waybackMaxPages: parseIntEnv(env.INHIRE_WAYBACK_MAX_PAGES, 1) || 1,
+    urlscanSize: parseIntEnv(env.INHIRE_URLSCAN_SIZE, 100) || 100,
+    urlscanMaxPages: parseIntEnv(env.INHIRE_URLSCAN_MAX_PAGES, 6) || 6,
+    urlscanPageDelayMs: parseIntEnv(env.INHIRE_URLSCAN_PAGE_DELAY_MS, 1500),
+    urlscanApiKey: env.INHIRE_URLSCAN_API_KEY?.trim() || undefined,
+    commonCrawlIndexes: parseIntEnv(env.INHIRE_COMMONCRAWL_INDEXES, 12) || 12,
+    commonCrawlPageDelayMs: parseIntEnv(env.INHIRE_COMMONCRAWL_DELAY_MS, 300),
+    maxNewTenantsPerRun: parseIntEnv(env.INHIRE_MAX_NEW_TENANTS_PER_RUN, 300) || 300,
+  };
+}
+
+/**
+ * Extrai o slug de um host/URL de tenant InHire.
+ * Devolve `null` para hosts fora do domínio ou que são infraestrutura.
+ */
+export function extractTenantSlug(input: string, tenantSuffix = '.inhire.app'): string | null {
+  if (typeof input !== 'string') return null;
+  const raw = input.trim();
+  if (!raw) return null;
+
+  let host = raw;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) || raw.includes('/')) {
+    try {
+      host = new URL(raw.includes('://') ? raw : `https://${raw}`).hostname;
+    } catch {
+      return null;
+    }
+  }
+
+  host = host.toLowerCase().replace(/\.$/, '');
+  const suffix = (tenantSuffix.startsWith('.') ? tenantSuffix : `.${tenantSuffix}`).toLowerCase();
+  if (!host.endsWith(suffix)) return null;
+
+  const slug = host.slice(0, host.length - suffix.length);
+  if (!slug || slug.includes('.') || !/^[a-z0-9-]+$/.test(slug)) return null;
+  if (slug.length < 2 || INHIRE_INFRA_SLUGS.has(slug)) return null;
+  return slug;
+}
+
+/** Normaliza para comparação: sem acento, minúsculo, só [a-z0-9]. */
+function compact(value: string): string {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' e ')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+/** Tokens significativos do nome (sem acento/stopwords genéricas). */
+function meaningfulTokens(value: string): string[] {
+  return String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(/\s+/)
+    .filter((token) => token && !GENERIC_TOKENS.has(token));
+}
+
+/** Slugs prováveis para o nome de uma empresa (chute, não descoberta). */
+export function slugCandidates(companyName: string): string[] {
+  const tokens = meaningfulTokens(companyName);
+  const all = String(companyName)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const variants = new Set<string>();
+  const add = (candidate: string) => {
+    const value = candidate.trim();
+    if (value.length >= 2 && value.length <= 40) variants.add(value);
+  };
+
+  add(compact(companyName));
+  add(all.join(''));
+  add(tokens.join(''));
+  add(all.join('-'));
+  add(tokens.join('-'));
+  if (tokens[0]) add(tokens[0]);
+  if (all[0]) add(all[0]);
+
+  return Array.from(variants);
+}
+
+/**
+ * O nome do tenant corresponde ao nome da empresa?
+ * Evita falso positivo de slug curto (ex.: "lopes" -> "bix").
+ */
+export function tenantNameMatches(companyName: string, tenantName: string): boolean {
+  const a = compact(companyName);
+  const b = compact(tenantName);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  if (a.length >= 5 && b.includes(a)) return true;
+  if (b.length >= 5 && a.includes(b)) return true;
+
+  const tokensA = new Set(meaningfulTokens(companyName));
+  const tokensB = new Set(meaningfulTokens(tenantName));
+  for (const token of tokensA) {
+    if (token.length >= 3 && tokensB.has(token)) return true;
+  }
+  return false;
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  attempts: number,
+  delayMs: number,
+): Promise<T> {
+  let lastError: unknown;
+  const total = Math.max(1, attempts);
+  for (let attempt = 1; attempt <= total; attempt++) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < total) await sleep(delayMs * Math.pow(2, attempt - 1));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+/** Pool de concorrência simples (mantém a ordem do array de entrada). */
+export async function runPool<T, R>(
+  items: T[],
+  worker: (item: T, index: number) => Promise<R>,
+  concurrency = 8,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let cursor = 0;
+  const runners = Array.from(
+    { length: Math.min(Math.max(1, concurrency), Math.max(1, items.length)) },
+    async () => {
+      while (cursor < items.length) {
+        const index = cursor++;
+        results[index] = await worker(items[index], index);
+      }
+    },
+  );
+  await Promise.all(runners);
+  return results;
+}
+
+/**
+ * Consulta a API pública para UM tenant.
+ * Retorna as vagas quando o tenant existe; `NOT_FOUND` quando é 404.
+ */
+export async function fetchTenantPage(
+  tenant: string,
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<TenantPageResult> {
+  const slug = normalizeTenant(tenant);
+  if (!slug) return { tenant, outcome: 'NOT_FOUND', jobs: [], error: 'tenant vazio' };
+
+  try {
+    const response = await withRetry(async () => {
+      const res = await fetchFn(INHIRE_API_URL, {
+        headers: { ...INHIRE_BASE_HEADERS, [INHIRE_TENANT_HEADER]: slug },
+        signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+          ? AbortSignal.timeout(config.timeoutMs)
+          : undefined,
+      });
+      if (res.status === 429 || (res.status >= 500 && res.status < 600)) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      return res;
+    }, config.maxRetries, config.retryDelayMs);
+
+    if (response.status === 404) {
+      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: 404 };
+    }
+
+    if (!response.ok) {
+      return {
+        tenant: slug,
+        outcome: 'ERROR',
+        jobs: [],
+        status: response.status,
+        error: `HTTP ${response.status}`,
+      };
+    }
+
+    const payload = (await response.json()) as InHireApiResponse | unknown;
+    if (Array.isArray(payload) || !payload || typeof payload !== 'object') {
+      // Formato antigo: array vazio = tenant inexistente.
+      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: response.status };
+    }
+
+    const data = payload as InHireApiResponse;
+    if (typeof data.tenantName !== 'string') {
+      return {
+        tenant: slug,
+        outcome: 'ERROR',
+        jobs: [],
+        status: response.status,
+        error: 'resposta sem tenantName',
+      };
+    }
+
+    return {
+      tenant: slug,
+      outcome: 'VALID',
+      tenantName: data.tenantName,
+      jobs: Array.isArray(data.jobsPage) ? data.jobsPage : [],
+      status: response.status,
+    };
+  } catch (error) {
+    return {
+      tenant: slug,
+      outcome: 'ERROR',
+      jobs: [],
+      error: (error as Error).message,
+    };
+  }
+}
+
+/** Valida vários slugs em paralelo (respeitando o limite da config). */
+export async function validateTenants(
+  tenants: string[],
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<TenantPageResult[]> {
+  const unique = Array.from(new Set(tenants.map(normalizeTenant).filter(Boolean)));
+  return runPool(unique, (tenant) => fetchTenantPage(tenant, config, fetchFn), config.concurrency);
+}
+
+/** Recorte defensivo das linhas devolvidas pelo Wayback CDX. */
+function tenantsFromWaybackRows(rows: unknown, tenantSuffix: string): string[] {
+  if (!Array.isArray(rows)) return [];
+  const found: string[] = [];
+  for (const row of rows) {
+    const original = Array.isArray(row) ? row[0] : row;
+    if (typeof original !== 'string' || original === 'original') continue;
+    const tenant = extractTenantSlug(original, tenantSuffix);
+    if (tenant) found.push(tenant);
+  }
+  return found;
+}
+
+/** Wayback Machine CDX — maior rendimento de hosts reais. */
+export async function discoverViaWayback(
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<string[]> {
+  const tenants = new Set<string>();
+  const wildcard = `*.${config.discoveryDomain}`;
+  const base =
+    `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(wildcard)}` +
+    `&output=json&fl=original&collapse=urlkey&limit=${config.waybackLimit}`;
+
+  let totalPages = 1;
+  try {
+    const info = await fetchFn(`${base}&showNumPages=true`, {
+      signal: AbortSignal.timeout(config.timeoutMs),
+    });
+    if (info.ok) {
+      const parsed = parseInt((await info.text()).trim(), 10);
+      if (Number.isFinite(parsed) && parsed > 0) totalPages = parsed;
+    }
+  } catch {
+    // segue com uma página
+  }
+
+  const pages = Math.max(1, Math.min(totalPages, config.waybackMaxPages));
+  for (let page = 0; page < pages; page++) {
+    try {
+      const res = await fetchFn(`${base}&page=${page}`, {
+        signal: AbortSignal.timeout(config.timeoutMs),
+      });
+      if (!res.ok) continue;
+      for (const tenant of tenantsFromWaybackRows(await res.json(), config.tenantSuffix)) {
+        tenants.add(tenant);
+      }
+    } catch {
+      // página indisponível: segue
+    }
+  }
+
+  return Array.from(tenants);
+}
+
+/** urlscan.io — busca pública por domínio, paginada com `search_after`. */
+export async function discoverViaUrlscan(
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<string[]> {
+  const tenants = new Set<string>();
+  const base =
+    `https://urlscan.io/api/v1/search?q=${encodeURIComponent(`domain:${config.discoveryDomain}`)}` +
+    `&size=${config.urlscanSize}`;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (config.urlscanApiKey) headers['api-key'] = config.urlscanApiKey;
+
+  let after = '';
+  const maxPages = Math.max(1, config.urlscanMaxPages);
+
+  for (let page = 0; page < maxPages; page++) {
+    const url = after ? `${base}&search_after=${encodeURIComponent(after)}` : base;
+    let data: { results?: Array<{ sort?: unknown; page?: { domain?: string; url?: string }; task?: { url?: string }; url?: string }> };
+    try {
+      const res = await fetchFn(url, { headers, signal: AbortSignal.timeout(config.timeoutMs) });
+      if (!res.ok) break;
+      data = (await res.json()) as typeof data;
+    } catch {
+      break;
+    }
+
+    const results = Array.isArray(data?.results) ? data.results : [];
+    for (const result of results) {
+      for (const candidate of [result.page?.domain, result.page?.url, result.task?.url, result.url]) {
+        if (typeof candidate !== 'string') continue;
+        const tenant = extractTenantSlug(candidate, config.tenantSuffix);
+        if (tenant) tenants.add(tenant);
+      }
+    }
+
+    if (results.length < config.urlscanSize) break;
+    const lastSort = results[results.length - 1]?.sort;
+    if (!Array.isArray(lastSort) || lastSort.length === 0) break;
+    after = lastSort.join(',');
+    if (page < maxPages - 1) await sleep(config.urlscanPageDelayMs);
+  }
+
+  return Array.from(tenants);
+}
+
+/** Common Crawl — varre os índices mais recentes atrás de `*.inhire.app`. */
+export async function discoverViaCommonCrawl(
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<string[]> {
+  const tenants = new Set<string>();
+
+  let info: unknown;
+  try {
+    const res = await fetchFn('https://index.commoncrawl.org/collinfo.json', {
+      signal: AbortSignal.timeout(config.timeoutMs),
+    });
+    if (!res.ok) return [];
+    info = await res.json();
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(info)) return [];
+
+  const indexes = info
+    .slice(0, Math.max(1, config.commonCrawlIndexes))
+    .map((entry) =>
+      entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string'
+        ? (entry as { id: string }).id
+        : null,
+    )
+    .filter((id): id is string => Boolean(id));
+
+  for (let i = 0; i < indexes.length; i++) {
+    const index = indexes[i];
+    const url =
+      `https://index.commoncrawl.org/${encodeURIComponent(index)}-index` +
+      `?url=${encodeURIComponent(`*.${config.discoveryDomain}`)}&output=json&fl=url`;
+
+    try {
+      const res = await fetchFn(url, { signal: AbortSignal.timeout(config.timeoutMs) });
+      if (!res.ok) continue;
+      const text = await res.text();
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const row = JSON.parse(trimmed) as { url?: unknown };
+          if (typeof row.url === 'string') {
+            const tenant = extractTenantSlug(row.url, config.tenantSuffix);
+            if (tenant) tenants.add(tenant);
+          }
+        } catch {
+          // linha inválida (mensagem de erro do índice)
+        }
+      }
+    } catch {
+      // índice indisponível
+    }
+
+    if (i < indexes.length - 1) await sleep(config.commonCrawlPageDelayMs);
+  }
+
+  return Array.from(tenants);
+}
+
+/** Colhe slugs das três fontes abertas suportadas. */
+export async function discoverTenantSlugs(
+  config: InHireTenantConfig,
+  fetchFn: FetchLike = fetch as unknown as FetchLike,
+): Promise<DiscoveredTenant[]> {
+  const byTenant = new Map<string, DiscoveredTenant>();
+
+  const collect = (tenants: string[], origin: InHireDiscoverySource) => {
+    for (const tenant of tenants) {
+      if (INHIRE_INFRA_SLUGS.has(tenant)) continue;
+      if (!byTenant.has(tenant)) byTenant.set(tenant, { tenant, origin });
+    }
+  };
+
+  collect(await discoverViaWayback(config, fetchFn), 'WAYBACK');
+  collect(await discoverViaUrlscan(config, fetchFn), 'URLSCAN');
+  collect(await discoverViaCommonCrawl(config, fetchFn), 'COMMON_CRAWL');
+
+  return Array.from(byTenant.values());
+}
+
+/** Origem de descoberta no formato persistido em `InHireTenant.discoveryOrigin`. */
+export function toDiscoveryOrigin(origin: string): InHireDiscoveryOrigin {
+  switch (origin) {
+    case 'WAYBACK':
+      return InHireDiscoveryOrigin.WAYBACK;
+    case 'URLSCAN':
+      return InHireDiscoveryOrigin.URLSCAN;
+    case 'COMMON_CRAWL':
+      return InHireDiscoveryOrigin.COMMON_CRAWL;
+    case 'API_DIRECT':
+      return InHireDiscoveryOrigin.API_DIRECT;
+    default:
+      return InHireDiscoveryOrigin.MANUAL;
+  }
+}

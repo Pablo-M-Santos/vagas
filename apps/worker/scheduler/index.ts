@@ -1,28 +1,67 @@
+import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
 import { analyzeJob } from '../analyzer';
 import { sendJobNotification } from '../bot/telegram';
 import { saveJob } from '../database/jobs.repository';
+import { NormalizedJob } from '../../../packages/domain/src/job';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
+/** InHire pode ser desligado sem mexer no código (ex.: rodada só de LinkedIn). */
+function isInHireEnabled(): boolean {
+  return process.env.INHIRE_ENABLED !== 'false';
+}
+
+/**
+ * Coleta as vagas do LinkedIn (busca global).
+ * Falha aqui não impede o InHire de rodar.
+ */
+async function collectLinkedIn(keywords: string[], location: string): Promise<NormalizedJob[]> {
+  const adapter = new LinkedInNativeAdapter();
+  const jobs = await adapter.fetchJobs({ keywords, location });
+  console.log(`[PIPELINE] LinkedIn: ${jobs.length} vagas coletadas para análise.`);
+  return jobs;
+}
+
+/**
+ * Coleta as vagas remotas das empresas que usam InHire (busca por tenant).
+ * Uma falha de rede/API não pode derrubar o pipeline inteiro.
+ */
+async function collectInHire(keywords: string[], location: string): Promise<NormalizedJob[]> {
+  try {
+    const adapter = new InHireAdapter();
+    const jobs = await adapter.fetchJobs({ keywords, location });
+    console.log(`[PIPELINE] InHire: ${jobs.length} vagas remotas coletadas para análise.`);
+    return jobs;
+  } catch (error) {
+    console.error('[PIPELINE] InHire falhou nesta rodada:', error);
+    return [];
+  }
+}
+
 export async function runPipeline() {
   console.log("=== INICIANDO PIPELINE DO WORKER (GRATUITO & NATIVO) ===");
-  
-  const adapter = new LinkedInNativeAdapter();
-  
+
   const keywordsEnv = process.env.KEYWORDS_FILTER || 'Java,Vue,React,Junior,Júnior';
   const keywords = keywordsEnv.split(',').map(k => k.trim());
   const location = process.env.LOCATION_FILTER || 'Brasil';
 
-  const jobs = await adapter.fetchJobs({ keywords, location });
+  const sources: Array<Promise<NormalizedJob[]>> = [collectLinkedIn(keywords, location)];
+  if (isInHireEnabled()) {
+    sources.push(collectInHire(keywords, location));
+  }
+
+  const collected = await Promise.all(sources);
+  const jobs = collected.flat();
   console.log(`[PIPELINE] ${jobs.length} vagas coletadas para análise.`);
 
   let newJobsCount = 0;
   const notifiedInThisRun = new Set<string>();
 
   for (const job of jobs) {
-    if (notifiedInThisRun.has(job.externalJobId)) {
+    const jobKey = `${job.platform}_${job.externalJobId}`;
+    if (notifiedInThisRun.has(jobKey)) {
       continue;
     }
 
@@ -36,7 +75,7 @@ export async function runPipeline() {
       const isNew = await saveJob(job);
       if (isNew) {
         await sendJobNotification(job);
-        notifiedInThisRun.add(job.externalJobId);
+        notifiedInThisRun.add(jobKey);
         newJobsCount++;
       }
     }
