@@ -5,9 +5,17 @@ on:
     - cron: '0 */2 * * *'
   workflow_dispatch:
 
+# Evita duas rodadas simultâneas (a rotação e o Telegram não são idempotentes entre runs).
+concurrency:
+  group: vagas-worker
+  cancel-in-progress: false
+
 jobs:
   run-worker:
     runs-on: ubuntu-latest
+    # Trava de segurança: uma rodada normal leva ~1 min; se travar, falha em 30 min
+    # em vez de consumir as 6h de limite padrão do GitHub (histórico de runs travados).
+    timeout-minutes: 30
 
     steps:
       - name: Checkout do código
@@ -35,3 +43,9 @@ jobs:
           TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Configuráveis em Settings > Secrets and variables > Actions > Variables.
+          # Sem a variable, vale o valor à direita do `||`.
+          LINKEDIN_ENABLED: ${{ vars.LINKEDIN_ENABLED || 'true' }}
+          INHIRE_ENABLED: ${{ vars.INHIRE_ENABLED || 'true' }}
+          INHIRE_MAX_TENANTS_PER_RUN: ${{ vars.INHIRE_MAX_TENANTS_PER_RUN || '500' }}
+          INHIRE_DISCOVERY_ENABLED: ${{ vars.INHIRE_DISCOVERY_ENABLED || 'false' }}

@@ -11,6 +11,7 @@
  *   --tenant=a,b   restringe a coleta a esses slugs (não persiste semente)
  *   --limit=N      máximo de tenants coletados nesta rodada
  *   --show=N       quantas vagas imprimir no final (default 10)
+ *   --tenants      lista TODAS as empresas da rodada (não só as 8 primeiras)
  *   --dry-run      usa store em memória (não grava em InHireTenant)
  *   --discover     liga a descoberta na web aberta (Wayback/urlscan/Common Crawl)
  */
@@ -35,6 +36,7 @@ function hasFlag(name: string): boolean {
 async function main() {
   const dryRun = hasFlag("dry-run");
   const discover = hasFlag("discover");
+  const showAllTenants = hasFlag("tenants");
   const limit = Number(readFlag("limit")) || 20;
   const show = Number(readFlag("show")) || 10;
   const tenantsArg = readFlag("tenant");
@@ -73,6 +75,22 @@ async function main() {
     for (const tenant of top) {
       console.log(
         `${String(tenant.remoteJobs).padStart(3)} remotas | ${tenant.tenantName} (${tenant.tenant})`,
+      );
+    }
+    if (!showAllTenants && report.tenants.length > top.length) {
+      console.log(
+        `(use --tenants para ver as ${report.tenants.length} empresas da rodada)`,
+      );
+    }
+  }
+
+  if (showAllTenants && report.tenants.length > 0) {
+    console.log(`\n--- Todas as empresas (${report.tenants.length}) ---`);
+    for (const tenant of report.tenants) {
+      console.log(
+        `${String(tenant.remoteJobs).padStart(4)} remotas | ` +
+          `${String(tenant.publishedJobs).padStart(4)} publicadas | ` +
+          `${tenant.tenantName} (${tenant.tenant})`,
       );
     }
   }
