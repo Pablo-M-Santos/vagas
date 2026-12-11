@@ -13,15 +13,25 @@ function isInHireEnabled(): boolean {
   return process.env.INHIRE_ENABLED !== 'false';
 }
 
+/** LinkedIn pode ser desligado para rodar só o InHire (ex.: validação em produção). */
+function isLinkedInEnabled(): boolean {
+  return process.env.LINKEDIN_ENABLED !== 'false';
+}
+
 /**
  * Coleta as vagas do LinkedIn (busca global).
- * Falha aqui não impede o InHire de rodar.
+ * Falha aqui não impede o InHire de rodar — as fontes são isoladas.
  */
 async function collectLinkedIn(keywords: string[], location: string): Promise<NormalizedJob[]> {
-  const adapter = new LinkedInNativeAdapter();
-  const jobs = await adapter.fetchJobs({ keywords, location });
-  console.log(`[PIPELINE] LinkedIn: ${jobs.length} vagas coletadas para análise.`);
-  return jobs;
+  try {
+    const adapter = new LinkedInNativeAdapter();
+    const jobs = await adapter.fetchJobs({ keywords, location });
+    console.log(`[PIPELINE] LinkedIn: ${jobs.length} vagas coletadas para análise.`);
+    return jobs;
+  } catch (error) {
+    console.error('[PIPELINE] LinkedIn falhou nesta rodada:', error);
+    return [];
+  }
 }
 
 /**
@@ -47,9 +57,16 @@ export async function runPipeline() {
   const keywords = keywordsEnv.split(',').map(k => k.trim());
   const location = process.env.LOCATION_FILTER || 'Brasil';
 
-  const sources: Array<Promise<NormalizedJob[]>> = [collectLinkedIn(keywords, location)];
+  const sources: Array<Promise<NormalizedJob[]>> = [];
+  if (isLinkedInEnabled()) {
+    sources.push(collectLinkedIn(keywords, location));
+  } else {
+    console.log('[PIPELINE] LinkedIn desligado (LINKEDIN_ENABLED=false).');
+  }
   if (isInHireEnabled()) {
     sources.push(collectInHire(keywords, location));
+  } else {
+    console.log('[PIPELINE] InHire desligado (INHIRE_ENABLED=false).');
   }
 
   const collected = await Promise.all(sources);

@@ -6,12 +6,19 @@ interface JobCardProps {
   job: JobDTO;
 }
 
+/** Nome exibido da fonte da vaga. */
+const PLATFORM_LABELS: Record<string, string> = {
+  LINKEDIN: 'LinkedIn',
+  INHIRE: 'InHire',
+};
+
 /**
  * Card da vaga: título (link completo), empresa, local, salário quando
  * existir, keywords e o link de origem abrindo em nova aba.
  */
 export function JobCard({ job }: JobCardProps) {
   const when = relativeTime(job.postedAt ?? job.createdAt);
+  const platformLabel = PLATFORM_LABELS[job.platform] ?? job.platform;
 
   return (
     <article className="group rounded-xl border border-line bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-md">
@@ -76,6 +83,9 @@ export function JobCard({ job }: JobCardProps) {
         <span className="inline-flex items-center gap-1.5">
           <Clock size={13} aria-hidden />
           {when}
+        </span>
+        <span className="inline-flex items-center rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+          {platformLabel}
         </span>
         <span className="hidden truncate sm:inline">{sourceDomain(job.jobUrl)}</span>
         <a
