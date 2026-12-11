@@ -164,7 +164,7 @@ Decisões relevantes:
 | `apps/worker/database/tenants.repository.ts` | `TenantStore`: `ensureSeeded`, `listKnown`, `listForCollection`, `saveValidation`, `saveCollection`; versão Prisma e versão em memória (dry-run) |
 | `apps/worker/database/client.ts` | instância única do `PrismaClient` (SQLite local ou Turso via libSQL) |
 | `apps/worker/data/inhire-seed-tenants.ts` | 409 slugs de tenants confirmados (semente inicial, compilada junto — funciona em `dist/`) |
-| `apps/worker/scripts/inhire-search.ts` | CLI `npm run worker:inhire` com flags `--tenant`, `--limit`, `--show`, `--dry-run`, `--discover` |
+| `apps/worker/scripts/inhire-search.ts` | CLI `npm run worker:inhire` com flags `--tenant`, `--limit`, `--show`, `--tenants`, `--dry-run`, `--discover` |
 | `INHIRE.md` | este documento |
 
 ## 6. Arquivos modificados
@@ -293,22 +293,63 @@ funil está funcionando como esperado, não é falha da integração.
 
 ## 10. Checklist de deploy
 
-1. Aplicar o schema no Turso. **Com Prisma 5.22 o `db push` não funciona sobre
-   `libsql://`** (o suporte a Turso no CLI chegou só no Prisma 6.6, em Early Access).
-   Aplique o SQL da migration com o Turso CLI:
+### 10.1 Uma vez — schema no Turso
+
+**Com Prisma 5.22 o `db push` não funciona sobre `libsql://`** (o suporte a Turso no CLI
+chegou só no Prisma 6.6, em Early Access). Aplique o SQL da migration com o Turso CLI:
+
+```bash
+# 0) backup (recomendado)
+turso db shell <db> .dump > backup-$(date +%F).sql
+
+# 1) a tabela já existe?
+turso db shell <db> "select name from sqlite_master where type='table' and name='InHireTenant';"
+
+# 2) aplicar (só se ainda não existir)
+turso db shell <db> < prisma/migrations/20261126_inhire_tenant_discovery_migration/migration.sql
+
+# 3) conferir (jobsCount deve aparecer)
+turso db shell <db> "PRAGMA table_info(InHireTenant);"
+```
+
+Sem isso a tabela `InHireTenant` (e as colunas `tenantId`/`firstSeenAt`/`jobsCount`) não
+existem: a coleta InHire falha e é descartada pelo `try/catch` do scheduler — o LinkedIn
+continua rodando, mas nenhuma vaga InHire entra nem vai para o Telegram.
+
+### 10.2 Secrets e variables no GitHub
+
+Secrets (já usados pelo workflow): `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`,
+`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Nenhum secret novo é necessário — a API da
+InHire é pública.
+
+Variables (Settings → Secrets and variables → Actions → Variables), todas opcionais:
+
+| Variable | Default no workflow | Para quê |
+|---|---|---|
+| `LINKEDIN_ENABLED` | `true` | `false` roda produção só com InHire |
+| `INHIRE_ENABLED` | `true` | `false` desliga o InHire |
+| `INHIRE_MAX_TENANTS_PER_RUN` | `500` | cobre os ~410 tenants em uma rodada |
+| `INHIRE_DISCOVERY_ENABLED` | `false` | liga Wayback/urlscan/Common Crawl |
+
+### 10.3 Primeira execução
+
+1. Actions → **Vagas Worker Cron** → *Run workflow* (o `workflow_dispatch` já existe).
+2. Conferir no log `[INHIRE] ... tenant(s) válidos · ... vagas publicadas · ... remotas`
+   e `[PIPELINE] InHire: N vagas ...`.
+3. A primeira rodada com banco vazio dispara **um lote** de mensagens no Telegram (só as
+   aprovadas pelo analyzer); as próximas só enviam vagas novas.
+4. Validar no Turso:
 
    ```bash
-   turso db shell <nome-do-banco> \
-     < prisma/migrations/20261126_inhire_tenant_discovery_migration/migration.sql
+   turso db shell <db> "select platform, count(*) from Job group by platform;"
+   turso db shell <db> "select status, count(*) from InHireTenant group by status;"
    ```
 
-   Sem isso a tabela `InHireTenant` (e as colunas `tenantId`/`firstSeenAt`/`jobsCount`)
-   não existem: a coleta InHire falha e é descartada pelo `try/catch` do scheduler — o
-   LinkedIn continua rodando, mas nenhuma vaga InHire entra.
-2. Nenhum secret novo é necessário: a API da InHire é pública e sem autenticação.
-3. Opcional: definir `INHIRE_ENABLED`/`INHIRE_DISCOVERY_ENABLED` como `vars` no workflow.
-4. Primeira execução: o worker insere os 409 slugs semente e coleta os 200 primeiros
-   tenants; a segunda rodada pega o restante.
+### 10.4 Rotina
+
+- Cron a cada 2h; o workflow tem `concurrency` para não sobrepor rodadas.
+- Com 500 por rodada, todos os tenants são revisitados a cada execução.
+- Monitore `collectionStatus='ERROR'` e os tenants `INACTIVE` (404 não voltam sozinhos).
 
 ---
 
