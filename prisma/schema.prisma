@@ -20,17 +20,42 @@ model Job {
   matchedKeywords String
   status          String    @default("NEW")
   postedAt        DateTime?
+  firstSeenAt     DateTime?
+  tenantId        String? // FK opcional para InHireTenant (null = LinkedIn ou outra fonte)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
+  tenant InHireTenant? @relation("InHireTenantJob", fields: [tenantId], references: [id], onDelete: SetNull)
+
   @@unique([platform, externalJobId])
+  @@index([tenantId])
 }
 
 model ExecutionLog {
-  id          String   @id @default(uuid())
-  startedAt   DateTime @default(now())
-  finishedAt  DateTime?
-  jobsFound   Int      @default(0)
-  jobsNew     Int      @default(0)
-  error       String?
+  id         String    @id @default(uuid())
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  jobsFound  Int       @default(0)
+  jobsNew    Int       @default(0)
+  error      String?
+}
+
+model InHireTenant {
+  id               String    @id @default(uuid())
+  tenant           String // Slug/subdomínio do tenant (ex: "celcoin")
+  status           String    @default("DISCOVERED") // DISCOVERED | VALIDATED | MONITORED | INACTIVE
+  discoveryOrigin  String    @default("MANUAL") // WAYBACK | URLSCAN | COMMON_CRAWL | API_DIRECT | MANUAL
+  firstSeenAt      DateTime? // Primeira detecção pelo DevScout
+  lastValidatedAt  DateTime? // Última validação via API
+  lastCollectedAt  DateTime? // Última coleta de vagas
+  collectionStatus String    @default("PENDING") // PENDING | COLLECTING | DONE | ERROR
+  validationError  String? // Último erro de validação, se houver
+  jobsCount        Int       @default(0) // Vagas publicadas na última coleta
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  // Jobs associados a este tenant (via tenantId no Job)
+  jobs Job[] @relation("InHireTenantJob")
+
+  @@unique([tenant])
 }

@@ -1,6 +1,8 @@
+export type JobPlatform = 'LINKEDIN' | 'INHIRE';
+
 export interface NormalizedJob {
   externalJobId: string;
-  platform: 'LINKEDIN';
+  platform: JobPlatform;
   title: string;
   company: string;
   location?: string | null;
@@ -8,6 +10,8 @@ export interface NormalizedJob {
   description: string;
   matchedKeywords: string | string[];
   postedAt?: Date | null;
+  /** Tenant InHire que publicou a vaga (null/ausente para LinkedIn e demais fontes). */
+  tenantId?: string | null;
 }
 
 export interface JobPlatformAdapter {
