@@ -10,7 +10,7 @@
     "dev:backend": "ts-node apps/worker/index.ts",
     "dev:frontend": "npm --prefix apps/web run dev",
     "dev": "./dev.sh",
-    "worker:run-once": "ts-node apps/worker/index.ts",
+    "worker:run-once": "ts-node apps/worker/run-once.ts",
     "worker:inhire": "ts-node apps/worker/scripts/inhire-search.ts",
     "web": "npm --prefix apps/web run dev",
     "web:build": "npm --prefix apps/web run build",

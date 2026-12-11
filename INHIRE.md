@@ -241,7 +241,9 @@ estiverem definidos, eles ligam a descoberta automaticamente.
 ## 9. Como rodar e validar
 
 ```bash
-# 1. Aplicar o schema no banco (obrigatório: InHireTenant + colunas novas)
+# 1. Aplicar o schema no banco LOCAL (obrigatório: InHireTenant + colunas novas)
+#    O DATABASE_URL é resolvido a partir do diretório prisma/, então
+#    `file:./vagas.db` grava em prisma/vagas.db — o MESMO arquivo que o web lê.
 npx prisma generate
 npx prisma db push
 
@@ -274,12 +276,35 @@ O que **não** foi testado: uma rodada completa do pipeline (LinkedIn + Telegram
 descoberta web (Wayback/urlscan/Common Crawl) — a descoberta precisa de rede aberta e
 tempo, e não estava ligada.
 
+Validação de ponta a ponta (11/12/2026, banco `prisma/vagas.db`):
+
+```
+200 tenants na rotação → 709 vagas publicadas remotas
+analyzer → 41 aprovadas (pleno/júnior) → 41 novas gravadas
+GET /api/jobs        → 41 vagas, todas platform=INHIRE
+GET /vagas (SSR)     → 41 cards com o badge "InHire" e link *.inhire.app
+```
+
+Nessa rodada as rejeições do analyzer foram: 230 acima de pleno, 366 fora da área dev,
+38 presencial/híbrido, 32 sem senioridade no título e 2 títulos não-dev — ou seja, o
+funil está funcionando como esperado, não é falha da integração.
+
 ---
 
 ## 10. Checklist de deploy
 
-1. `npx prisma db push` apontando para o Turso (`TURSO_DATABASE_URL`) — sem isso a tabela
-   `InHireTenant` e as colunas `tenantId`/`firstSeenAt`/`jobsCount` não existem.
+1. Aplicar o schema no Turso. **Com Prisma 5.22 o `db push` não funciona sobre
+   `libsql://`** (o suporte a Turso no CLI chegou só no Prisma 6.6, em Early Access).
+   Aplique o SQL da migration com o Turso CLI:
+
+   ```bash
+   turso db shell <nome-do-banco> \
+     < prisma/migrations/20261126_inhire_tenant_discovery_migration/migration.sql
+   ```
+
+   Sem isso a tabela `InHireTenant` (e as colunas `tenantId`/`firstSeenAt`/`jobsCount`)
+   não existem: a coleta InHire falha e é descartada pelo `try/catch` do scheduler — o
+   LinkedIn continua rodando, mas nenhuma vaga InHire entra.
 2. Nenhum secret novo é necessário: a API da InHire é pública e sem autenticação.
 3. Opcional: definir `INHIRE_ENABLED`/`INHIRE_DISCOVERY_ENABLED` como `vars` no workflow.
 4. Primeira execução: o worker insere os 409 slugs semente e coleta os 200 primeiros
@@ -297,8 +322,61 @@ tempo, e não estava ligada.
 - `InHireTenant` não guarda `tenantName` (nome fantasia) — o nome vem da API a cada coleta
   e vai para `Job.company`. Se o dashboard precisar listar empresas sem coletar, vale
   adicionar a coluna.
-- O frontend ainda não diferencia `platform` na UI (a coluna existe no banco e na API);
-  um badge "InHire" no `JobCard`/filtro por fonte é o próximo passo natural.
+- O `JobCard` já exibe um badge com a fonte (`LinkedIn`/`InHire`); filtrar por fonte
+  ainda não existe na UI nem na API.
 - `lastCollectedAt` só avança quando o tenant é coletado; um tenant `INACTIVE` fica fora
   da rotação até alguém reativá-lo manualmente (`INHIRE_SEED_TENANTS` não reativa, pois
   `ensureSeeded` é idempotente).
+- A listagem pública não traz a descrição da vaga: a `description` normalizada é sintética
+  e o `matchedKeywords` só acha termos no título. Por isso boa parte das vagas InHire fica
+  com a tag genérica "Desenvolvimento" (não há filtro por stack nelas).
+- Não há testes automatizados da integração (o CLI e as rodadas reais são a rede de
+  segurança hoje).
+
+---
+
+## 12. Estado da integração em 11/12/2026
+
+O código já estava completo; faltava **fazer o caminho rodar de ponta a ponta**. Ajustes
+feitos nesta rodada:
+
+| Ajuste | Antes | Depois |
+|---|---|---|
+| Banco local | `.env` do worker apontava para `prisma/prisma/inhire-test.db` (banco de teste, 4 tenants) e o web lia `prisma/vagas.db` | worker e web leem `prisma/vagas.db` (`DATABASE_URL="file:./vagas.db"`, relativo a `prisma/`) |
+| Schema local | `InHireTenant` sem `jobsCount` → `saveCollection` falhava | `prisma db push` aplicado; coluna presente |
+| Isolamento | `collectLinkedIn` sem `try/catch` dentro de `Promise.all` → falha do LinkedIn abortava o InHire também | LinkedIn agora falha isolado, como o InHire |
+| UI | `platform` chegava na API mas não aparecia | badge `LinkedIn`/`InHire` no `JobCard` |
+
+Verificado: `tsc` do backend e do web sem erros, ESLint do card limpo, coleta real de 200
+tenants, 41 vagas aprovadas/salvas, `GET /api/jobs` e SSR de `/vagas` com as 41 vagas
+e o badge. A rodada completa do pipeline com LinkedIn + Telegram **não** foi executada
+(evita disparar notificações).
+
+### Rodada InHire-only em nível de produção (11/12/2026)
+
+Com `LINKEDIN_ENABLED=false` e `INHIRE_MAX_TENANTS_PER_RUN=1000` (Telegram em modo mock,
+sem token/chat para não disparar mensagens):
+
+```
+407 tenants coletados · 403 válidos · 4 inexistentes (404) · 0 erros
+8.684 vagas publicadas · 1.591 remotas
+analyzer → 63 aprovadas/salvas (22 novas nesta rodada) · 34 empresas
+GET /api/jobs → total 63 · GET /vagas → badges "InHire" no SSR
+```
+
+Observações dessa rodada:
+
+- `LINKEDIN_ENABLED=false` no `.env` deixa o worker rodando só com InHire;
+  `worker:run-once` agora usa `apps/worker/run-once.ts`, que encerra o processo ao fim da
+  rodada (antes importava o `index.ts` e o cron mantinha o processo vivo, o que prenderia
+  o GitHub Actions).
+- A descoberta web rodou mesmo com `INHIRE_DISCOVERY_ENABLED` ausente porque o `.env` tem
+  `INHIRE_URLSCAN_ENABLED=true` (o modo legado liga a chave-mestra). Retornou 0 slugs; se
+  não for desejado, defina `INHIRE_DISCOVERY_ENABLED=false` e as fontes como `false`.
+- Os 4 tenants 404 foram marcados `INACTIVE` automaticamente.
+- A rodada rodou contra o SQLite local (`prisma/vagas.db`); para o Turso, o item 1 do
+  checklist de deploy continua obrigatório antes de repetir isso em produção.
+
+Para considerar "InHire em produção", falta apenas o item 1 do checklist de deploy acima
+(aplicar a migration no Turso). Depois disso, os próximos passos naturais são filtro por
+fonte na UI/API, enriquecimento de descrição/keywords e testes automatizados.
