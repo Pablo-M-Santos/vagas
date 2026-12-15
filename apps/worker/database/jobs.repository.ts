@@ -1,11 +1,15 @@
 import { NormalizedJob } from "../../../packages/domain/src/job";
 import { prisma } from "./client";
 
+export type SaveJobResult = "NEW" | "EXISTING" | "ERROR";
+
 /**
- * Persiste a vaga normalizada. Retorna `true` quando é novidade — é o sinal
- * usado pelo pipeline para disparar o alerta no Telegram.
+ * Persiste a vaga normalizada.
+ * - `NEW`: novidade — sinal para disparar o alerta no Telegram.
+ * - `EXISTING`: já estava no banco (duplicada de rodada anterior).
+ * - `ERROR`: falha ao salvar (não confundir com duplicada no funil).
  */
-export async function saveJob(job: NormalizedJob): Promise<boolean> {
+export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
   try {
     const existing = await prisma.job.findFirst({
       where: {
@@ -18,7 +22,7 @@ export async function saveJob(job: NormalizedJob): Promise<boolean> {
       console.log(
         `[DB] Vaga já existe no banco: ${job.platform}_${job.externalJobId}`,
       );
-      return false;
+      return "EXISTING";
     }
 
     // Trata matchedKeywords para formato String do SQLite
@@ -47,9 +51,45 @@ export async function saveJob(job: NormalizedJob): Promise<boolean> {
     console.log(
       `[DB] Vaga salva com sucesso: ${job.platform}_${job.externalJobId}`,
     );
-    return true;
+    return "NEW";
   } catch (error) {
     console.error("[DB ERROR] Erro ao salvar vaga:", error);
-    return false;
+    return "ERROR";
+  }
+}
+
+/**
+ * Abre o registro da rodada em `ExecutionLog` (funil/observabilidade).
+ * Retorna o id ou `null` se o banco estiver indisponível — log não pode
+ * derrubar o pipeline.
+ */
+export async function startExecutionLog(): Promise<string | null> {
+  try {
+    const log = await prisma.executionLog.create({ data: {} });
+    return log.id;
+  } catch (error) {
+    console.error("[DB ERROR] Erro ao abrir ExecutionLog:", error);
+    return null;
+  }
+}
+
+/** Fecha o registro da rodada com os totais do funil. */
+export async function finishExecutionLog(
+  id: string | null,
+  totals: { jobsFound: number; jobsNew: number; error?: string },
+): Promise<void> {
+  if (!id) return;
+  try {
+    await prisma.executionLog.update({
+      where: { id },
+      data: {
+        finishedAt: new Date(),
+        jobsFound: totals.jobsFound,
+        jobsNew: totals.jobsNew,
+        error: totals.error ?? null,
+      },
+    });
+  } catch (error) {
+    console.error("[DB ERROR] Erro ao fechar ExecutionLog:", error);
   }
 }

@@ -2,7 +2,11 @@ import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
 import { analyzeJob } from '../analyzer';
 import { sendJobNotification } from '../bot/telegram';
-import { saveJob } from '../database/jobs.repository';
+import {
+  finishExecutionLog,
+  saveJob,
+  startExecutionLog,
+} from '../database/jobs.repository';
 import { NormalizedJob } from '../../../packages/domain/src/job';
 import dotenv from 'dotenv';
 
@@ -18,19 +22,24 @@ function isLinkedInEnabled(): boolean {
   return process.env.LINKEDIN_ENABLED !== 'false';
 }
 
+interface CollectionResult {
+  jobs: NormalizedJob[];
+  failed: boolean;
+}
+
 /**
  * Coleta as vagas do LinkedIn (busca global).
  * Falha aqui não impede o InHire de rodar — as fontes são isoladas.
  */
-async function collectLinkedIn(keywords: string[], location: string): Promise<NormalizedJob[]> {
+async function collectLinkedIn(keywords: string[], location: string): Promise<CollectionResult> {
   try {
     const adapter = new LinkedInNativeAdapter();
     const jobs = await adapter.fetchJobs({ keywords, location });
     console.log(`[PIPELINE] LinkedIn: ${jobs.length} vagas coletadas para análise.`);
-    return jobs;
+    return { jobs, failed: false };
   } catch (error) {
     console.error('[PIPELINE] LinkedIn falhou nesta rodada:', error);
-    return [];
+    return { jobs: [], failed: true };
   }
 }
 
@@ -38,65 +47,164 @@ async function collectLinkedIn(keywords: string[], location: string): Promise<No
  * Coleta as vagas remotas das empresas que usam InHire (busca por tenant).
  * Uma falha de rede/API não pode derrubar o pipeline inteiro.
  */
-async function collectInHire(keywords: string[], location: string): Promise<NormalizedJob[]> {
+async function collectInHire(keywords: string[], location: string): Promise<CollectionResult> {
   try {
     const adapter = new InHireAdapter();
     const jobs = await adapter.fetchJobs({ keywords, location });
     console.log(`[PIPELINE] InHire: ${jobs.length} vagas remotas coletadas para análise.`);
-    return jobs;
+    return { jobs, failed: false };
   } catch (error) {
     console.error('[PIPELINE] InHire falhou nesta rodada:', error);
-    return [];
+    return { jobs: [], failed: true };
   }
+}
+
+/**
+ * Funil da rodada: sem estes números não dá para saber onde as vagas são
+ * perdidas (coleta, filtro, duplicada ou notificação).
+ */
+interface PipelineFunnel {
+  collectedBySource: Record<string, number>;
+  approved: number;
+  rejectedByReason: Record<string, number>;
+  duplicatesInRun: number;
+  existing: number;
+  saveErrors: number;
+  newJobs: number;
+  notified: number;
+  notifyFailed: number;
+}
+
+function logFunnel(funnel: PipelineFunnel): void {
+  const totalCollected = Object.values(funnel.collectedBySource).reduce((a, b) => a + b, 0);
+  const rejected = Object.entries(funnel.rejectedByReason)
+    .sort((a, b) => b[1] - a[1])
+    .map(([reason, count]) => `${reason}=${count}`)
+    .join(' · ') || 'nenhuma';
+
+  console.log('[FUNIL] ===== Resumo da rodada =====');
+  console.log(
+    `[FUNIL] Coletadas: ${totalCollected} (${Object.entries(funnel.collectedBySource)
+      .map(([source, count]) => `${source}=${count}`)
+      .join(' · ')})`,
+  );
+  console.log(`[FUNIL] Aprovadas no filtro: ${funnel.approved}`);
+  console.log(`[FUNIL] Rejeitadas por motivo: ${rejected}`);
+  console.log(
+    `[FUNIL] Duplicadas na rodada: ${funnel.duplicatesInRun} · já existiam: ${funnel.existing} · erros ao salvar: ${funnel.saveErrors}`,
+  );
+  console.log(
+    `[FUNIL] Novas: ${funnel.newJobs} · notificadas: ${funnel.notified} · falha de notificação: ${funnel.notifyFailed}`,
+  );
 }
 
 export async function runPipeline() {
   console.log("=== INICIANDO PIPELINE DO WORKER (GRATUITO & NATIVO) ===");
 
-  const keywordsEnv = process.env.KEYWORDS_FILTER || 'Java,Vue,React,Junior,Júnior';
-  const keywords = keywordsEnv.split(',').map(k => k.trim());
-  const location = process.env.LOCATION_FILTER || 'Brasil';
+  const executionLogId = await startExecutionLog();
+  const funnel: PipelineFunnel = {
+    collectedBySource: {},
+    approved: 0,
+    rejectedByReason: {},
+    duplicatesInRun: 0,
+    existing: 0,
+    saveErrors: 0,
+    newJobs: 0,
+    notified: 0,
+    notifyFailed: 0,
+  };
+  const failedSources: string[] = [];
 
-  const sources: Array<Promise<NormalizedJob[]>> = [];
-  if (isLinkedInEnabled()) {
-    sources.push(collectLinkedIn(keywords, location));
-  } else {
-    console.log('[PIPELINE] LinkedIn desligado (LINKEDIN_ENABLED=false).');
-  }
-  if (isInHireEnabled()) {
-    sources.push(collectInHire(keywords, location));
-  } else {
-    console.log('[PIPELINE] InHire desligado (INHIRE_ENABLED=false).');
-  }
+  try {
+    const keywordsEnv = process.env.KEYWORDS_FILTER || 'Java,Vue,React,Junior,Júnior';
+    const keywords = keywordsEnv.split(',').map(k => k.trim());
+    const location = process.env.LOCATION_FILTER || 'Brasil';
 
-  const collected = await Promise.all(sources);
-  const jobs = collected.flat();
-  console.log(`[PIPELINE] ${jobs.length} vagas coletadas para análise.`);
-
-  let newJobsCount = 0;
-  const notifiedInThisRun = new Set<string>();
-
-  for (const job of jobs) {
-    const jobKey = `${job.platform}_${job.externalJobId}`;
-    if (notifiedInThisRun.has(jobKey)) {
-      continue;
+    const sources: Array<{ name: string; promise: Promise<CollectionResult> }> = [];
+    if (isLinkedInEnabled()) {
+      sources.push({ name: 'LINKEDIN', promise: collectLinkedIn(keywords, location) });
+    } else {
+      console.log('[PIPELINE] LinkedIn desligado (LINKEDIN_ENABLED=false).');
+    }
+    if (isInHireEnabled()) {
+      sources.push({ name: 'INHIRE', promise: collectInHire(keywords, location) });
+    } else {
+      console.log('[PIPELINE] InHire desligado (INHIRE_ENABLED=false).');
     }
 
-    const analysis = analyzeJob(job, keywords);
-    if (analysis.approved) {
-      job.matchedKeywords = Array.isArray(analysis.matchedKeywords) 
-        ? analysis.matchedKeywords.join(', ') 
+    const collected = await Promise.all(sources.map(s => s.promise));
+    const jobs: NormalizedJob[] = [];
+    collected.forEach((result, index) => {
+      funnel.collectedBySource[sources[index].name] = result.jobs.length;
+      if (result.failed) failedSources.push(sources[index].name);
+      jobs.push(...result.jobs);
+    });
+    console.log(`[PIPELINE] ${jobs.length} vagas coletadas para análise.`);
+
+    const seenInThisRun = new Set<string>();
+
+    for (const job of jobs) {
+      const jobKey = `${job.platform}_${job.externalJobId}`;
+      if (seenInThisRun.has(jobKey)) {
+        funnel.duplicatesInRun++;
+        continue;
+      }
+      seenInThisRun.add(jobKey);
+
+      const analysis = analyzeJob(job, keywords);
+      if (!analysis.approved) {
+        funnel.rejectedByReason[analysis.reason] =
+          (funnel.rejectedByReason[analysis.reason] || 0) + 1;
+        continue;
+      }
+      funnel.approved++;
+
+      job.matchedKeywords = Array.isArray(analysis.matchedKeywords)
+        ? analysis.matchedKeywords.join(', ')
         : analysis.matchedKeywords || '';
       job.description = `[Categoria: ${analysis.category}] ${job.description || ''}`;
-      
-      const isNew = await saveJob(job);
-      if (isNew) {
-        await sendJobNotification(job);
-        notifiedInThisRun.add(jobKey);
-        newJobsCount++;
+
+      const saveResult = await saveJob(job);
+      if (saveResult === 'EXISTING') {
+        funnel.existing++;
+        continue;
+      }
+      if (saveResult === 'ERROR') {
+        funnel.saveErrors++;
+        continue;
+      }
+
+      funnel.newJobs++;
+      const sent = await sendJobNotification({
+        ...job,
+        category: analysis.category,
+        seniority: analysis.seniority,
+      });
+      if (sent) {
+        funnel.notified++;
+      } else {
+        funnel.notifyFailed++;
+        console.error(
+          `[PIPELINE] Vaga nova salva mas NÃO notificada: ${job.title} - ${job.company}`,
+        );
       }
     }
-  }
 
-  console.log(`=== PIPELINE FINALIZADO. Novas vagas processadas e enviadas: ${newJobsCount} ===`);
+    logFunnel(funnel);
+    console.log(`=== PIPELINE FINALIZADO. Novas vagas processadas e enviadas: ${funnel.notified} ===`);
+
+    await finishExecutionLog(executionLogId, {
+      jobsFound: jobs.length,
+      jobsNew: funnel.newJobs,
+      error: failedSources.length > 0 ? `Fonte(s) com falha: ${failedSources.join(', ')}` : undefined,
+    });
+  } catch (error) {
+    logFunnel(funnel);
+    await finishExecutionLog(executionLogId, {
+      jobsFound: Object.values(funnel.collectedBySource).reduce((a, b) => a + b, 0),
+      jobsNew: funnel.newJobs,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    throw error;
+  }
 }
