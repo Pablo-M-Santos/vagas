@@ -2,8 +2,10 @@ name: Vagas Worker Cron
 
 on:
   schedule:
-    - cron: '0 */2 * * *'
+    - cron: '23 */2 * * *'
   workflow_dispatch:
+  repository_dispatch:
+    types: [run-worker]
 
 # Evita duas rodadas simultâneas (a rotação e o Telegram não são idempotentes entre runs).
 concurrency:
