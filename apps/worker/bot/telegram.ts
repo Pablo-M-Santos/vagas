@@ -10,6 +10,14 @@ const chatId = process.env.TELEGRAM_CHAT_ID;
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Escapa texto dinâmico para o parse_mode HTML do Telegram (evita erro 400). */
+export function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
 // Garante espaçamento mínimo entre envios para nunca tomar erro 429 do Telegram
 let lastSentTimestamp = 0;
 const MIN_INTERVAL_MS = 3500;
@@ -29,14 +37,17 @@ export async function sendJobNotification(
   };
 
   const levelBadge = job.seniority ? seniorityLabels[job.seniority] : '💻 Dev';
+  const sourceLabel = job.platform === 'INHIRE' ? 'InHire' : 'LinkedIn';
 
   const message = `
 🌍 <b>VAGA 100% REMOTA — DEV SCOUT</b>
 
-💼 <b>Cargo:</b> ${job.title}
-🎯 <b>Nível:</b> ${levelBadge}
-🏢 <b>Empresa:</b> ${job.company}
-🏷️ <b>Stack:</b> <code>${skills}</code>
+💼 <b>Cargo:</b> ${escapeHtml(job.title)}
+🎯 <b>Nível:</b> ${levelBadge}${job.category ? ` · ${escapeHtml(job.category)}` : ''}
+🏢 <b>Empresa:</b> ${escapeHtml(job.company)}
+📍 <b>Local:</b> ${escapeHtml(job.location || 'Brasil (Remoto)')}
+🔎 <b>Fonte:</b> ${sourceLabel}
+🏷️ <b>Stack:</b> <code>${escapeHtml(skills)}</code>
   `.trim();
 
   if (!token || !chatId) {
