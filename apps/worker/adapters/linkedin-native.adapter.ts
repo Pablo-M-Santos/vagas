@@ -2,9 +2,30 @@ import axios from 'axios';
 import * as cheerio from 'cheerio';
 import { NormalizedJob, JobPlatformAdapter } from '../../../packages/domain/src/job';
 
+interface LinkedInStats {
+  searches: number;
+  searchErrors: number;
+  retries: number;
+  candidates: number;
+  discardedOnsite: number;
+  discardedCity: number;
+  discardedDetailError: number;
+  confirmedRemote: number;
+}
+
 export class LinkedInNativeAdapter implements JobPlatformAdapter {
   readonly platformName = 'LINKEDIN';
   private searchKeywords: string[];
+  private stats: LinkedInStats = {
+    searches: 0,
+    searchErrors: 0,
+    retries: 0,
+    candidates: 0,
+    discardedOnsite: 0,
+    discardedCity: 0,
+    discardedDetailError: 0,
+    confirmedRemote: 0,
+  };
 
   public static readonly BLOCKED_COMPANIES = [
     'bairesdev',
@@ -43,6 +64,49 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
     return new Promise(resolve => setTimeout(resolve, ms));
   }
 
+  /**
+   * GET com retry/backoff para 429, 5xx e erro de rede/timeout.
+   * O LinkedIn responde 429 com frequência para IP de datacenter (GitHub
+   * Actions); sem retry, uma única resposta 429 matava a busca inteira.
+   * Respeita o header Retry-After quando presente (teto de 30s).
+   */
+  private async fetchWithRetry(url: string, timeoutMs: number): Promise<any> {
+    const maxAttempts = 3;
+    let lastError: any;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await axios.get(url, {
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+            'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
+          },
+          timeout: timeoutMs,
+        });
+      } catch (error: any) {
+        lastError = error;
+        const status = error?.response?.status;
+        const retryable = status === 429 || (status >= 500 && status < 600) || !status;
+        if (!retryable || attempt === maxAttempts) {
+          throw error;
+        }
+
+        const retryAfterSeconds = Number(error?.response?.headers?.['retry-after']);
+        const backoffMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+          ? Math.min(retryAfterSeconds * 1000, 30000)
+          : 2000 * Math.pow(2, attempt - 1) + Math.floor(Math.random() * 500);
+
+        this.stats.retries++;
+        console.warn(
+          `[LINKEDIN NATIVO] HTTP ${status || 'rede/timeout'} — retry ${attempt}/${maxAttempts - 1} em ${Math.round(backoffMs / 1000)}s`,
+        );
+        await this.sleep(backoffMs);
+      }
+    }
+
+    throw lastError;
+  }
+
   private async fetchJobDetails(
     jobId: string,
     cardTitle: string,
@@ -50,13 +114,7 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
   ): Promise<{ isConfirmedRemote: boolean; description: string; workplaceType: string }> {
     try {
       const detailUrl = `https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/${jobId}`;
-      const response = await axios.get(detailUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-          'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
-        },
-        timeout: 8000,
-      });
+      const response = await this.fetchWithRetry(detailUrl, 8000);
 
       const $ = cheerio.load(response.data);
       const description = $('.show-more-less-html__markup').text().trim() || $('.description__text').text().trim() || '';
@@ -132,15 +190,12 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
 
       while (start < maxPages * 10) {
         try {
-          const targetUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(fullQuery)}&location=Brazil&f_TPR=r604800&f_WT=2&start=${start}`;
+          // sortBy=DD: mais recentes primeiro. Sem isso a ordenação é por
+          // relevância e vaga nova fora do topo nunca entra na coleta.
+          const targetUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(fullQuery)}&location=Brazil&f_TPR=r604800&f_WT=2&sortBy=DD&start=${start}`;
 
-          const response = await axios.get(targetUrl, {
-            headers: {
-              'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-              'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',
-            },
-            timeout: 10000,
-          });
+          this.stats.searches++;
+          const response = await this.fetchWithRetry(targetUrl, 10000);
 
           const $ = cheerio.load(response.data);
           const jobCards = $('li');
@@ -194,14 +249,19 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
           });
 
           // Valida a modalidade real na página interna apenas dos candidatos filtrados
+          this.stats.candidates += candidates.length;
           for (const candidate of candidates) {
             await this.sleep(900);
             const details = await this.fetchJobDetails(candidate.externalJobId, candidate.title, candidate.rawLocation)
 
             if (!details.isConfirmedRemote) {
+              if (details.workplaceType === 'Erro/Timeout') this.stats.discardedDetailError++;
+              else if (details.workplaceType.startsWith('Cidade')) this.stats.discardedCity++;
+              else this.stats.discardedOnsite++;
               console.log(`[LINKEDIN NATIVO] Descartada (${details.workplaceType}): ${candidate.title} - ${candidate.company}`);
               continue;
             }
+            this.stats.confirmedRemote++;
 
             validCardsCount++;
             allJobs.push({
@@ -220,7 +280,8 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
           start += 10;
           await this.sleep(1200);
         } catch (error: any) {
-          console.error(`[LINKEDIN NATIVO ERROR] Erro em "${keyword}" (start=${start}):`, error.message);
+          this.stats.searchErrors++;
+          console.error(`[LINKEDIN NATIVO ERROR] Erro em "${keyword}" (start=${start}) após retries:`, error.message);
           break;
         }
       }
@@ -229,6 +290,12 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
     }
 
     console.log(`[LINKEDIN NATIVO] Total final consolidado: ${allJobs.length}`);
+    console.log(
+      `[LINKEDIN NATIVO] Resumo: buscas=${this.stats.searches} errosDeBusca=${this.stats.searchErrors} ` +
+      `retries=${this.stats.retries} candidatos=${this.stats.candidates} ` +
+      `descartadas(presencial/híbrido=${this.stats.discardedOnsite} cidade=${this.stats.discardedCity} erroDetalhe=${this.stats.discardedDetailError}) ` +
+      `remotasConfirmadas=${this.stats.confirmedRemote}`,
+    );
     return allJobs;
   }
 }
