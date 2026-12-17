@@ -43,6 +43,8 @@ export interface TenantPageResult {
   jobs: InHireJob[];
   status?: number;
   error?: string;
+  /** Slug da career page específica consultada; ausente = página default. */
+  careerPageSlug?: string;
 }
 
 export interface InHireTenantConfig {
@@ -80,6 +82,8 @@ export interface InHireTenantConfig {
   commonCrawlPageDelayMs: number;
   /** Teto de slugs novos validados por execução (protege a API). */
   maxNewTenantsPerRun: number;
+  /** Coleta também as career pages específicas derivadas do nome do tenant. */
+  careerPagesEnabled: boolean;
 }
 
 export type InHireDiscoverySource = 'WAYBACK' | 'URLSCAN' | 'COMMON_CRAWL';
@@ -198,6 +202,7 @@ export function loadInHireTenantConfig(
     commonCrawlIndexes: parseIntEnv(env.INHIRE_COMMONCRAWL_INDEXES, 12) || 12,
     commonCrawlPageDelayMs: parseIntEnv(env.INHIRE_COMMONCRAWL_DELAY_MS, 300),
     maxNewTenantsPerRun: parseIntEnv(env.INHIRE_MAX_NEW_TENANTS_PER_RUN, 300) || 300,
+    careerPagesEnabled: parseBoolEnv(env.INHIRE_CAREER_PAGES_ENABLED, true),
   };
 }
 
@@ -279,6 +284,46 @@ export function slugCandidates(companyName: string): string[] {
   return Array.from(variants);
 }
 
+/** Teto de career pages tentadas por tenant (protege a API e a rodada). */
+export const MAX_CAREER_PAGE_CANDIDATES = 4;
+
+/**
+ * Slugs candidatos de career pages específicas a partir do nome do tenant.
+ *
+ * A API não lista as páginas de um tenant, mas tenants multimarca costumam
+ * anunciar as marcas no próprio `tenantName` (ex.: "FIAP/Alura/PM3", cujas
+ * páginas são `alura`, `pm3`, ...). Derivamos um candidato por segmento
+ * separado por `/`, `|`, `&` ou vírgula, slugificado. Nome sem separador
+ * retorna []: sem sinal de multimarca, não gastamos requisição extra —
+ * são centenas de tenants por rodada.
+ */
+export function careerPageSlugCandidates(tenantName: string, tenant: string): string[] {
+  const name = String(tenantName || '');
+  if (!/[/|&,]/.test(name)) return [];
+
+  const tenantSlug = normalizeTenant(tenant || '');
+  const candidates: string[] = [];
+
+  for (const segment of name.split(/[/|&,]/)) {
+    const slug = segment
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    if (slug.length < 2 || slug.length > 40) continue;
+    if (slug === 'default' || slug === tenantSlug) continue;
+    if (GENERIC_TOKENS.has(slug)) continue;
+    if (candidates.includes(slug)) continue;
+
+    candidates.push(slug);
+    if (candidates.length >= MAX_CAREER_PAGE_CANDIDATES) break;
+  }
+
+  return candidates;
+}
+
 /**
  * O nome do tenant corresponde ao nome da empresa?
  * Evita falso positivo de slug curto (ex.: "lopes" -> "bix").
@@ -341,18 +386,30 @@ export async function runPool<T, R>(
 /**
  * Consulta a API pública para UM tenant.
  * Retorna as vagas quando o tenant existe; `NOT_FOUND` quando é 404.
+ *
+ * Com `careerPageSlug`, consulta a career page específica da marca
+ * (`/pages/careerPage/<slug>`); sem ele, a página default do tenant.
+ * Nesse caso o 404 significa apenas "página inexistente" — quem chama
+ * não deve marcar o tenant como inválido por isso.
  */
 export async function fetchTenantPage(
   tenant: string,
   config: InHireTenantConfig,
   fetchFn: FetchLike = fetch as unknown as FetchLike,
+  careerPageSlug?: string,
 ): Promise<TenantPageResult> {
   const slug = normalizeTenant(tenant);
-  if (!slug) return { tenant, outcome: 'NOT_FOUND', jobs: [], error: 'tenant vazio' };
+  if (!slug) {
+    return { tenant, outcome: 'NOT_FOUND', jobs: [], error: 'tenant vazio', careerPageSlug };
+  }
+
+  const url = careerPageSlug
+    ? `${INHIRE_API_URL}/careerPage/${encodeURIComponent(careerPageSlug)}`
+    : INHIRE_API_URL;
 
   try {
     const response = await withRetry(async () => {
-      const res = await fetchFn(INHIRE_API_URL, {
+      const res = await fetchFn(url, {
         headers: { ...INHIRE_BASE_HEADERS, [INHIRE_TENANT_HEADER]: slug },
         signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
           ? AbortSignal.timeout(config.timeoutMs)
@@ -365,7 +422,7 @@ export async function fetchTenantPage(
     }, config.maxRetries, config.retryDelayMs);
 
     if (response.status === 404) {
-      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: 404 };
+      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: 404, careerPageSlug };
     }
 
     if (!response.ok) {
@@ -375,13 +432,14 @@ export async function fetchTenantPage(
         jobs: [],
         status: response.status,
         error: `HTTP ${response.status}`,
+        careerPageSlug,
       };
     }
 
     const payload = (await response.json()) as InHireApiResponse | unknown;
     if (Array.isArray(payload) || !payload || typeof payload !== 'object') {
       // Formato antigo: array vazio = tenant inexistente.
-      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: response.status };
+      return { tenant: slug, outcome: 'NOT_FOUND', jobs: [], status: response.status, careerPageSlug };
     }
 
     const data = payload as InHireApiResponse;
@@ -392,6 +450,7 @@ export async function fetchTenantPage(
         jobs: [],
         status: response.status,
         error: 'resposta sem tenantName',
+        careerPageSlug,
       };
     }
 
@@ -401,6 +460,7 @@ export async function fetchTenantPage(
       tenantName: data.tenantName,
       jobs: Array.isArray(data.jobsPage) ? data.jobsPage : [],
       status: response.status,
+      careerPageSlug,
     };
   } catch (error) {
     return {
@@ -408,6 +468,7 @@ export async function fetchTenantPage(
       outcome: 'ERROR',
       jobs: [],
       error: (error as Error).message,
+      careerPageSlug,
     };
   }
 }

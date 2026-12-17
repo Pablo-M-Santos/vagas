@@ -12,6 +12,8 @@ import { JobPlatformAdapter, NormalizedJob } from "../../../packages/domain/src/
 import {
   FetchLike,
   InHireTenantConfig,
+  TenantPageResult,
+  careerPageSlugCandidates,
   discoverTenantSlugs,
   fetchTenantPage,
   loadInHireTenantConfig,
@@ -54,6 +56,10 @@ export interface InHireStats {
   tenantsWithError: number;
   publishedJobs: number;
   remoteJobs: number;
+  /** Career pages específicas válidas coletadas (além da página default). */
+  careerPagesCollected: number;
+  /** Vagas remotas únicas que só apareceram nas career pages específicas. */
+  careerPageJobs: number;
 }
 
 export interface InHireFetchReport {
@@ -105,6 +111,8 @@ export class InHireAdapter implements JobPlatformAdapter {
       tenantsWithError: 0,
       publishedJobs: 0,
       remoteJobs: 0,
+      careerPagesCollected: 0,
+      careerPageJobs: 0,
     };
 
     await this.seedTenants();
@@ -126,14 +134,33 @@ export class InHireAdapter implements JobPlatformAdapter {
 
     const results = await runPool(
       rows,
-      async (row) => ({
-        row,
-        page: await fetchTenantPage(row.tenant, config, this.fetchFn),
-      }),
+      async (row) => {
+        const page = await fetchTenantPage(row.tenant, config, this.fetchFn);
+
+        // Tenant multimarca pode ter vagas só nas career pages específicas
+        // (a página default não as lista). Os slugs são derivados do nome
+        // do tenant; página inexistente (404) ou com erro é só ignorada.
+        let careerPages: TenantPageResult[] = [];
+        if (page.outcome === "VALID" && config.careerPagesEnabled) {
+          const candidates = careerPageSlugCandidates(
+            page.tenantName || "",
+            row.tenant,
+          );
+          if (candidates.length > 0) {
+            careerPages = await runPool(
+              candidates,
+              (slug) => fetchTenantPage(row.tenant, config, this.fetchFn, slug),
+              Math.min(config.concurrency, candidates.length),
+            );
+          }
+        }
+
+        return { row, page, careerPages };
+      },
       config.concurrency,
     );
 
-    for (const { row, page } of results) {
+    for (const { row, page, careerPages } of results) {
       if (page.outcome === "VALID") {
         const published = page.jobs.filter(isPublished);
         const remote = published.filter(isRemoteWorkplace);
@@ -141,24 +168,48 @@ export class InHireAdapter implements JobPlatformAdapter {
         stats.tenantsCollected++;
         stats.publishedJobs += published.length;
         stats.remoteJobs += remote.length;
+
+        let tenantRemoteJobs = 0;
+        const mergeRemoteJobs = (
+          pageResult: TenantPageResult,
+          careerPageSlug?: string,
+        ): number => {
+          let added = 0;
+          const pageRemote = pageResult.jobs
+            .filter(isPublished)
+            .filter(isRemoteWorkplace);
+          for (const job of pageRemote) {
+            if (!job.jobId || !job.displayName || seen.has(job.jobId)) continue;
+            seen.add(job.jobId);
+            added++;
+            jobs.push(
+              mapInHireJobToNormalizedJob(job, {
+                tenant: row.tenant,
+                tenantName: pageResult.tenantName || row.tenant,
+                tenantId: row.id,
+                careerPageSlug,
+              }),
+            );
+          }
+          return added;
+        };
+
+        tenantRemoteJobs += mergeRemoteJobs(page);
+
+        for (const careerPage of careerPages) {
+          if (careerPage.outcome !== "VALID") continue;
+          stats.careerPagesCollected++;
+          const added = mergeRemoteJobs(careerPage, careerPage.careerPageSlug);
+          stats.careerPageJobs += added;
+          tenantRemoteJobs += added;
+        }
+
         tenants.push({
           tenant: row.tenant,
           tenantName: page.tenantName || row.tenant,
           publishedJobs: published.length,
-          remoteJobs: remote.length,
+          remoteJobs: tenantRemoteJobs,
         });
-
-        for (const job of remote) {
-          if (!job.jobId || !job.displayName || seen.has(job.jobId)) continue;
-          seen.add(job.jobId);
-          jobs.push(
-            mapInHireJobToNormalizedJob(job, {
-              tenant: row.tenant,
-              tenantName: page.tenantName || row.tenant,
-              tenantId: row.id,
-            }),
-          );
-        }
 
         await this.safeStore(() =>
           this.store.saveCollection({
@@ -199,6 +250,12 @@ export class InHireAdapter implements JobPlatformAdapter {
         `${stats.remoteJobs} remotas · ${stats.tenantsInvalid} tenant(s) inexistente(s) · ` +
         `${stats.tenantsWithError} erro(s)`,
     );
+    if (config.careerPagesEnabled) {
+      this.logger(
+        `[INHIRE] Career pages específicas: ${stats.careerPagesCollected} página(s) coletada(s) · ` +
+          `${stats.careerPageJobs} vaga(s) remota(s) que só estavam nelas`,
+      );
+    }
 
     const report: InHireFetchReport = { jobs, tenants, stats };
     this.lastReport = report;
