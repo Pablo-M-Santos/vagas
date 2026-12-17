@@ -41,6 +41,7 @@ export async function sendJobNotification(
     LINKEDIN: 'LinkedIn',
     INHIRE: 'InHire',
     GUPY: 'Gupy',
+    GITHUB: 'Comunidades GitHub',
   };
   const sourceLabel = sourceLabels[job.platform] ?? job.platform;
 

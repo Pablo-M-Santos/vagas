@@ -11,6 +11,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   LINKEDIN: 'LinkedIn',
   INHIRE: 'InHire',
   GUPY: 'Gupy',
+  GITHUB: 'Comunidades GitHub',
 };
 
 /**

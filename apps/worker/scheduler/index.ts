@@ -1,3 +1,4 @@
+import { GithubCommunitiesAdapter } from '../adapters/github-communities.adapter';
 import { GupyAdapter } from '../adapters/gupy.adapter';
 import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
@@ -35,6 +36,11 @@ function maxJobAgeDays(): number {
 /** Gupy segue o mesmo padrão das outras fontes: ligada salvo GUPY_ENABLED=false. */
 function isGupyEnabled(): boolean {
   return process.env.GUPY_ENABLED !== 'false';
+}
+
+/** Comunidades GitHub seguem o padrão: ligadas salvo GITHUB_COMMUNITIES_ENABLED=false. */
+function isGithubCommunitiesEnabled(): boolean {
+  return process.env.GITHUB_COMMUNITIES_ENABLED !== 'false';
 }
 
 interface CollectionResult {
@@ -86,6 +92,19 @@ async function collectGupy(keywords: string[], location: string): Promise<Collec
     return { jobs, failed: adapter.lastRun?.aborted ?? false };
   } catch (error) {
     console.error('[PIPELINE] Gupy falhou nesta rodada:', error);
+    return { jobs: [], failed: true };
+  }
+}
+
+/** Coleta issues frescas das comunidades BR no GitHub. Falha isolada. */
+async function collectGithubCommunities(keywords: string[], location: string): Promise<CollectionResult> {
+  try {
+    const adapter = new GithubCommunitiesAdapter();
+    const jobs = await adapter.fetchJobs({ keywords, location });
+    console.log(`[PIPELINE] Comunidades GitHub: ${jobs.length} vagas remotas frescas coletadas para análise.`);
+    return { jobs, failed: (adapter.lastRun?.failedRepos.length ?? 0) > 0 || (adapter.lastRun?.aborted ?? false) };
+  } catch (error) {
+    console.error('[PIPELINE] Comunidades GitHub falharam nesta rodada:', error);
     return { jobs: [], failed: true };
   }
 }
@@ -185,6 +204,12 @@ export async function runPipeline() {
       sources.push({ name: 'GUPY', promise: collectGupy(keywords, location) });
     } else {
       console.log('[PIPELINE] Gupy desligada (GUPY_ENABLED=false).');
+    }
+
+    if (isGithubCommunitiesEnabled()) {
+      sources.push({ name: 'GITHUB', promise: collectGithubCommunities(keywords, location) });
+    } else {
+      console.log('[PIPELINE] Comunidades GitHub desligadas (GITHUB_COMMUNITIES_ENABLED=false).');
     }
 
     const collected = await Promise.all(sources.map(s => s.promise));
