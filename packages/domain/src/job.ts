@@ -10,6 +10,8 @@ export interface NormalizedJob {
   description: string;
   matchedKeywords: string | string[];
   postedAt?: Date | null;
+  /** Salário/faixa quando a fonte informa (texto livre); ausente/null na maioria. */
+  salary?: string | null;
   /** Tenant InHire que publicou a vaga (null/ausente para LinkedIn e demais fontes). */
   tenantId?: string | null;
 }
