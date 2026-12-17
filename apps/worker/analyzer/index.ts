@@ -60,7 +60,9 @@ export function analyzeJob(job: NormalizedJob, keywords: string[]): AnalysisResu
   }
 
   const devRoleIndicators = [
-    'desenvolvedor', 'desenvolvedora', 'developer', 'dev', 'software', 'programador',
+    // 'desenvolvimento': caso real "Desenvolvimento FICO Pleno" (DBC,
+    // 17/12/2026) era rejeitado como TITULO_NAO_DEV.
+    'desenvolvedor', 'desenvolvedora', 'desenvolvimento', 'developer', 'dev', 'software', 'programador',
     'programadora', 'frontend', 'front-end', 'backend', 'back-end', 'fullstack',
     'full-stack', 'full stack', 'mobile', 'web', 'engenheiro de software', 'software engineer'
   ];
