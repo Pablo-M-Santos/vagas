@@ -8,6 +8,15 @@
  *   GET https://api.inhire.app/job-posts/public/pages
  *   Header: X-Tenant: <slug>
  *
+ * Sem segmento extra, a API devolve só a career page "default" do tenant.
+ * Tenants com páginas específicas por marca (ex.: tenant `alun` com a página
+ * da Alura) exigem o slug da página no caminho:
+ *
+ *   GET https://api.inhire.app/job-posts/public/pages/careerPage/<slug>
+ *
+ * Slug inexistente responde 404 { message: "Career page not found" }.
+ * Validado ao vivo em 17/12/2026 (tenant alun, página alura).
+ *
  * Respostas observadas (validadas em 27/11/2026):
  *   - tenant real  -> 200 + { tenantName, jobsPage: [...], logo, about, ... }
  *   - tenant errado -> 404 + { message: "..." }
@@ -116,8 +125,14 @@ export function slugifyTitle(title: string): string {
  * client-side não resolve e a página fica em branco (o servidor responde 200
  * com a mesma casca). O slug é cosmético: o `jobId` é quem carrega a vaga.
  */
-export function buildInHireJobUrl(tenant: string, jobId: string, title: string): string {
-  return `https://${tenant}.inhire.app/vagas/${jobId}/${slugifyTitle(title)}`;
+export function buildInHireJobUrl(
+  tenant: string,
+  jobId: string,
+  title: string,
+  careerPageSlug?: string,
+): string {
+  const pageSegment = careerPageSlug ? `${careerPageSlug}/` : '';
+  return `https://${tenant}.inhire.app/${pageSegment}vagas/${jobId}/${slugifyTitle(title)}`;
 }
 
 /** Vaga ainda publicada? (itens sem status são considerados publicados) */
@@ -142,7 +157,13 @@ export function isRemoteWorkplace(job: InHireJob): boolean {
  */
 export function mapInHireJobToNormalizedJob(
   job: InHireJob,
-  context: { tenant: string; tenantName: string; tenantId: string },
+  context: {
+    tenant: string;
+    tenantName: string;
+    tenantId: string;
+    /** Slug da career page específica de onde a vaga veio, se houver. */
+    careerPageSlug?: string;
+  },
 ): InHireNormalizedJob {
   const location = job.location?.trim() || 'BR';
 
@@ -153,7 +174,12 @@ export function mapInHireJobToNormalizedJob(
     title: job.displayName.trim(),
     company: context.tenantName,
     location: `${location} (Remoto)`,
-    jobUrl: buildInHireJobUrl(context.tenant, job.jobId, job.displayName),
+    jobUrl: buildInHireJobUrl(
+      context.tenant,
+      job.jobId,
+      job.displayName,
+      context.careerPageSlug,
+    ),
     description: `${job.displayName.trim()} — vaga pública da ${context.tenantName} no InHire (${job.workplaceType || 'Remote'}).`,
     matchedKeywords: [],
     postedAt: null,
