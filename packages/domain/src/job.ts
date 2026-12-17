@@ -1,4 +1,4 @@
-export type JobPlatform = 'LINKEDIN' | 'INHIRE' | 'GUPY' | 'GREENHOUSE' | 'ASHBY';
+export type JobPlatform = 'LINKEDIN' | 'INHIRE' | 'GUPY' | 'GREENHOUSE' | 'ASHBY' | 'GITHUB';
 
 export interface NormalizedJob {
   externalJobId: string;

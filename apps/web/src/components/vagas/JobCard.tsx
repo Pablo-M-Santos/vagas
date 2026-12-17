@@ -13,6 +13,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   GUPY: 'Gupy',
   GREENHOUSE: 'Greenhouse',
   ASHBY: 'Ashby',
+  GITHUB: 'Comunidades GitHub',
 };
 
 /**

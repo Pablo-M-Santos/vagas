@@ -43,6 +43,7 @@ export async function sendJobNotification(
     GUPY: 'Gupy',
     GREENHOUSE: 'Greenhouse',
     ASHBY: 'Ashby',
+    GITHUB: 'Comunidades GitHub',
   };
   const sourceLabel = sourceLabels[job.platform] ?? job.platform;
 
