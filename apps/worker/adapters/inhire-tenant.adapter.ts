@@ -66,6 +66,8 @@ export interface InHireTenantConfig {
   seedCompanies: string[];
   /** Liga a descoberta na web aberta (chave-mestra). */
   discoveryEnabled: boolean;
+  /** Intervalo mínimo (horas) entre rodadas de descoberta; 0 = toda rodada. */
+  discoveryEveryHours: number;
   /** Fontes individuais (permitem desligar só uma delas). */
   waybackEnabled: boolean;
   urlscanEnabled: boolean;
@@ -151,6 +153,21 @@ export function normalizeTenant(tenant: string): string {
   return tenant.trim().toLowerCase();
 }
 
+/**
+ * A descoberta de empresas novas não precisa rodar a cada rodada do worker
+ * (2h): empresa nova não surge nessa velocidade e cada rodada de descoberta
+ * custa requisições às fontes abertas + validações na API do InHire.
+ *
+ * Determinístico pelo relógio UTC, sem estado persistido: com
+ * `everyHours=12` e rodadas a cada 2h no minuto :23 UTC, a descoberta roda
+ * nas janelas das 00h e 12h UTC (2x/dia). `everyHours<=0` = toda rodada.
+ */
+export function shouldRunDiscovery(now: Date, everyHours: number): boolean {
+  if (!Number.isFinite(everyHours) || everyHours <= 0) return true;
+  const epochHours = Math.floor(now.getTime() / 3_600_000);
+  return epochHours % Math.floor(everyHours) === 0;
+}
+
 export function loadInHireTenantConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): InHireTenantConfig {
@@ -170,6 +187,14 @@ export function loadInHireTenantConfig(
     parseBoolEnv(env.INHIRE_WAYBACK_ENABLED) ||
     parseBoolEnv(env.INHIRE_URLSCAN_ENABLED) ||
     parseBoolEnv(env.INHIRE_COMMONCRAWL_ENABLED);
+  const discoveryEnabled = parseBoolEnv(
+    env.INHIRE_DISCOVERY_ENABLED,
+    legacyDiscovery,
+  );
+  // As fontes seguem a chave-mestra por padrão: o workflow só passa
+  // INHIRE_DISCOVERY_ENABLED, então sem isso ligar a descoberta não
+  // ligaria fonte nenhuma. Env individual ainda pode desligar uma fonte.
+  const sourceDefault = discoveryEnabled || legacyDiscovery;
 
   return {
     timeoutMs:
@@ -187,21 +212,23 @@ export function loadInHireTenantConfig(
       envAlias(env, 'INHIRE_SEED_TENANTS', 'INHIRE_MANUAL_TENANTS'),
     ).map(normalizeTenant),
     seedCompanies: parseListEnv(env.INHIRE_SEED_COMPANIES),
-    discoveryEnabled: parseBoolEnv(env.INHIRE_DISCOVERY_ENABLED, legacyDiscovery),
-    waybackEnabled: parseBoolEnv(env.INHIRE_WAYBACK_ENABLED, legacyDiscovery),
-    urlscanEnabled: parseBoolEnv(env.INHIRE_URLSCAN_ENABLED, legacyDiscovery),
-    commonCrawlEnabled: parseBoolEnv(env.INHIRE_COMMONCRAWL_ENABLED, legacyDiscovery),
+    discoveryEnabled,
+    // Sem `|| 12`: 0 é valor válido (descoberta em toda rodada).
+    discoveryEveryHours: parseIntEnv(env.INHIRE_DISCOVERY_EVERY_HOURS, 12),
+    waybackEnabled: parseBoolEnv(env.INHIRE_WAYBACK_ENABLED, sourceDefault),
+    urlscanEnabled: parseBoolEnv(env.INHIRE_URLSCAN_ENABLED, sourceDefault),
+    commonCrawlEnabled: parseBoolEnv(env.INHIRE_COMMONCRAWL_ENABLED, sourceDefault),
     discoveryDomain,
     tenantSuffix,
-    waybackLimit: parseIntEnv(env.INHIRE_WAYBACK_LIMIT, 200000) || 200000,
+    waybackLimit: parseIntEnv(env.INHIRE_WAYBACK_LIMIT, 20000) || 20000,
     waybackMaxPages: parseIntEnv(env.INHIRE_WAYBACK_MAX_PAGES, 1) || 1,
     urlscanSize: parseIntEnv(env.INHIRE_URLSCAN_SIZE, 100) || 100,
-    urlscanMaxPages: parseIntEnv(env.INHIRE_URLSCAN_MAX_PAGES, 6) || 6,
+    urlscanMaxPages: parseIntEnv(env.INHIRE_URLSCAN_MAX_PAGES, 2) || 2,
     urlscanPageDelayMs: parseIntEnv(env.INHIRE_URLSCAN_PAGE_DELAY_MS, 1500),
     urlscanApiKey: env.INHIRE_URLSCAN_API_KEY?.trim() || undefined,
-    commonCrawlIndexes: parseIntEnv(env.INHIRE_COMMONCRAWL_INDEXES, 12) || 12,
+    commonCrawlIndexes: parseIntEnv(env.INHIRE_COMMONCRAWL_INDEXES, 3) || 3,
     commonCrawlPageDelayMs: parseIntEnv(env.INHIRE_COMMONCRAWL_DELAY_MS, 300),
-    maxNewTenantsPerRun: parseIntEnv(env.INHIRE_MAX_NEW_TENANTS_PER_RUN, 300) || 300,
+    maxNewTenantsPerRun: parseIntEnv(env.INHIRE_MAX_NEW_TENANTS_PER_RUN, 30) || 30,
     careerPagesEnabled: parseBoolEnv(env.INHIRE_CAREER_PAGES_ENABLED, true),
   };
 }
