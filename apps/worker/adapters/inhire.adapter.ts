@@ -19,6 +19,7 @@ import {
   loadInHireTenantConfig,
   normalizeTenant,
   runPool,
+  shouldRunDiscovery,
   slugCandidates,
 } from "./inhire-tenant.adapter";
 import {
@@ -119,8 +120,15 @@ export class InHireAdapter implements JobPlatformAdapter {
     stats.tenantsKnown = (await this.store.listKnown()).size;
 
     if (config.discoveryEnabled) {
-      stats.tenantsDiscovered = await this.discoverNewTenants();
-      stats.tenantsKnown = (await this.store.listKnown()).size;
+      if (shouldRunDiscovery(new Date(), config.discoveryEveryHours)) {
+        stats.tenantsDiscovered = await this.discoverNewTenants();
+        stats.tenantsKnown = (await this.store.listKnown()).size;
+      } else {
+        this.logger(
+          `[INHIRE] Descoberta de empresas novas pulada nesta rodada ` +
+            `(cadência de ${config.discoveryEveryHours}h; coleta normal segue).`,
+        );
+      }
     }
 
     const rows = await this.store.listForCollection(config.maxTenantsPerRun);
@@ -293,7 +301,7 @@ export class InHireAdapter implements JobPlatformAdapter {
       );
       if (fresh.length === 0) return 0;
 
-      await runPool(
+      const validations = await runPool(
         fresh,
         async (item) => {
           const result = await fetchTenantPage(item.tenant, this.config, this.fetchFn);
@@ -309,6 +317,17 @@ export class InHireAdapter implements JobPlatformAdapter {
           return result;
         },
         this.config.concurrency,
+      );
+
+      const valid = validations.filter((r) => r.outcome === "VALID").length;
+      const notFound = validations.filter(
+        (r) => r.outcome === "NOT_FOUND",
+      ).length;
+      const errors = validations.length - valid - notFound;
+      this.logger(
+        `[INHIRE] Descoberta: ${discovered.length} candidato(s) encontrado(s) · ` +
+          `${fresh.length} novo(s) validado(s) · ${valid} empresa(s) válida(s) · ` +
+          `${notFound} inexistente(s) · ${errors} erro(s)`,
       );
 
       return fresh.length;
