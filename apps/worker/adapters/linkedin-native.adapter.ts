@@ -13,6 +13,62 @@ interface LinkedInStats {
   confirmedRemote: number;
 }
 
+const ONSITE_TERMS = [
+  'presencial',
+  'híbrido',
+  'hibrido',
+  'híbrida',
+  'hibrida',
+  'on-site',
+  'onsite',
+  'hybrid',
+];
+
+const REMOTE_TERMS = ['remoto', 'remota', 'remote', 'home office', 'home-office'];
+
+/**
+ * A vaga é explicitamente presencial/híbrida?
+ *
+ * A busca já filtra f_WT=2 (remoto) no LinkedIn, então menção solta a
+ * "presencial/híbrido" no corpo da descrição NÃO descarta mais: texto
+ * institucional do tipo "trabalhamos nos modelos presencial, híbrido e
+ * remoto" (casos reais BRQ e Contabilizei, 17/12/2026) derrubava vaga
+ * remota de verdade. Só descarta quando:
+ *  - título, localização do card ou critérios da vaga indicam
+ *    presencial/híbrido; ou
+ *  - uma frase da descrição afirma o modelo DESTA vaga como
+ *    híbrido/presencial sem mencionar remoto/home office na mesma frase.
+ */
+export function isExplicitOnsiteOrHybrid(input: {
+  title: string;
+  location: string;
+  criteria: string;
+  description: string;
+}): boolean {
+  const strongText = `${input.title} ${input.location} ${input.criteria}`.toLowerCase();
+  if (ONSITE_TERMS.some(term => strongText.includes(term))) {
+    return true;
+  }
+
+  const explicitModel =
+    /(modelo|regime|formato|trabalho|atuação|atuacao|vaga|posição|posicao|100%)[^.!?\n]{0,40}(presencial|híbrido|hibrido|híbrida|hibrida|on-?site|hybrid)/i;
+  const onsitePlace =
+    /(presencial|híbrido|hibrido|híbrida|hibrida)[^.!?\n]{0,30}(escritório|escritorio|sede|em são paulo|em sao paulo)/i;
+
+  const sentences = input.description.split(/(?<=[.!?])\s+|\n+/);
+  for (const sentence of sentences) {
+    const lower = sentence.toLowerCase();
+    if (!ONSITE_TERMS.some(term => lower.includes(term))) continue;
+    // Frase que lista os modelos da empresa (inclui remoto) é texto
+    // institucional, não o modelo desta vaga.
+    if (REMOTE_TERMS.some(term => lower.includes(term))) continue;
+    if (explicitModel.test(sentence) || onsitePlace.test(sentence)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export class LinkedInNativeAdapter implements JobPlatformAdapter {
   readonly platformName = 'LINKEDIN';
   private searchKeywords: string[];
@@ -44,19 +100,27 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
   ];
 
   constructor() {
+    // Termos curtos/stack, um de cada vez (método manual do Pablo:
+    // "java", "Junior", "Pl", "Pleno"). Frase completa ("desenvolvedor
+    // java pleno") estreita demais e a amostra de vaga fresca de
+    // 17/12/2026 mostrou vagas elegíveis fora das 2 páginas buscadas.
+    // "pl" sozinho ficou fora: sem validação ao vivo (429 no endpoint
+    // guest) o risco de ruído é alto; "java pleno"/"backend pleno"
+    // cobrem o mesmo nível com stack. Mantém cobertura estágio→pleno
+    // com o mesmo teto de 12 buscas/rodada.
     this.searchKeywords = [
-      'desenvolvedor estagio',
-      'estagio desenvolvimento',
-      'trainee desenvolvimento',
-      'desenvolvedor junior',
-      'desenvolvedor jr',
-      'desenvolvedor pleno',
-      'frontend junior',
-      'frontend pleno',
-      'backend junior',
+      'java pleno',
+      'java junior',
+      'desenvolvedor java',
       'backend pleno',
+      'backend junior',
+      'frontend pleno',
+      'frontend junior',
+      'fullstack pleno',
       'fullstack junior',
-      'fullstack pleno'
+      'desenvolvedor pleno',
+      'desenvolvedor junior',
+      'estagio desenvolvimento'
     ];
   }
 
@@ -118,32 +182,18 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
 
       const $ = cheerio.load(response.data);
       const description = $('.show-more-less-html__markup').text().trim() || $('.description__text').text().trim() || '';
-      const criteriaText = $('.description__job-criteria-list').text().toLowerCase();
+      const criteriaText = $('.description__job-criteria-list').text().trim();
       const fullPageText = `${cardTitle} ${cardLocation} ${criteriaText} ${description}`.toLowerCase();
 
-      // 1. Termos proibidos que indicam presencial ou híbrido de forma categórica
-      const onsiteKeywords = [
-        'presencial',
-        'híbrido',
-        'hibrido',
-        'on-site',
-        'onsite',
-        'hybrid',
-        'modelo presencial',
-        'trabalho presencial',
-        '100% presencial',
-        'regime presencial',
-        'modelo híbrido',
-        'formato híbrido',
-        'regime híbrido',
-        'trabalho híbrido',
-        'escritório em',
-        'atuação presencial'
-      ];
-
-      const hasOnsiteTerm = onsiteKeywords.some(keyword => fullPageText.includes(keyword));
-
-      if (hasOnsiteTerm) {
+      // 1. Presencial/híbrido explícito (título/local/critérios ou
+      // afirmação do modelo desta vaga na descrição). Menção solta no
+      // corpo não descarta mais — ver isExplicitOnsiteOrHybrid.
+      if (isExplicitOnsiteOrHybrid({
+        title: cardTitle,
+        location: cardLocation,
+        criteria: criteriaText,
+        description,
+      })) {
         return { isConfirmedRemote: false, description, workplaceType: 'Presencial/Híbrido Detectado' };
       }
 
@@ -172,7 +222,7 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
   }
 
   async fetchJobs(query: { keywords: string[]; location?: string }): Promise<NormalizedJob[]> {
-    console.log(`[LINKEDIN NATIVO] Iniciando raspagem (Janela: 7 dias | Validação estrita de Remoto)...`);
+    console.log(`[LINKEDIN NATIVO] Iniciando raspagem (Janela: 48h | termos curtos/stack | remoto)...`);
 
     const allJobs: NormalizedJob[] = [];
     const seenIds = new Set<string>();
@@ -184,7 +234,12 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
 
     for (const keyword of this.searchKeywords) {
       let validCardsCount = 0;
+      let candidatesCount = 0;
       let start = 0;
+      // 2 páginas/termo: cada candidato custa ~900ms de sleep + detalhe;
+      // uma 3ª página somaria até ~10 detalhes/termo (~2min/rodada no
+      // pior caso) sem evidência de ganho — a janela de 48h já concentra
+      // vaga fresca nas primeiras páginas.
       const maxPages = 2;
       const fullQuery = `${keyword} ${negativeQuery}`;
 
@@ -192,7 +247,11 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
         try {
           // sortBy=DD: mais recentes primeiro. Sem isso a ordenação é por
           // relevância e vaga nova fora do topo nunca entra na coleta.
-          const targetUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(fullQuery)}&location=Brazil&f_TPR=r604800&f_WT=2&sortBy=DD&start=${start}`;
+          // f_TPR=r172800 (48h): o worker roda a cada 2h, então janela de
+          // 7 dias só empurrava vaga fresca para fora das 2 páginas.
+          // Trade-off: se o worker ficar fora por mais de 48h, vagas do
+          // período podem escapar.
+          const targetUrl = `https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=${encodeURIComponent(fullQuery)}&location=Brazil&f_TPR=r172800&f_WT=2&sortBy=DD&start=${start}`;
 
           this.stats.searches++;
           const response = await this.fetchWithRetry(targetUrl, 10000);
@@ -250,6 +309,7 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
 
           // Valida a modalidade real na página interna apenas dos candidatos filtrados
           this.stats.candidates += candidates.length;
+          candidatesCount += candidates.length;
           for (const candidate of candidates) {
             await this.sleep(900);
             const details = await this.fetchJobDetails(candidate.externalJobId, candidate.title, candidate.rawLocation)
@@ -286,7 +346,7 @@ export class LinkedInNativeAdapter implements JobPlatformAdapter {
         }
       }
 
-      console.log(`[LINKEDIN NATIVO] ${validCardsCount} vagas 100% remotas confirmadas para "${keyword}".`);
+      console.log(`[LINKEDIN NATIVO] Termo "${keyword}": candidatos=${candidatesCount} remotasConfirmadas=${validCardsCount}`);
     }
 
     console.log(`[LINKEDIN NATIVO] Total final consolidado: ${allJobs.length}`);
