@@ -26,87 +26,6 @@ interface RadarJobCardData {
   jobUrl: string;
 }
 
-const FALLBACK_RADAR_JOBS: RadarJobCardData[] = [
-  {
-    id: 'f1',
-    level: 'JÚNIOR',
-    verifiedTime: 'Verificado há 12 min',
-    title: 'Desenvolvedor Frontend Jr',
-    company: 'Fintech Alpha',
-    location: '100% Remoto',
-    salary: 'R$ 4.500 - R$ 5.800',
-    tags: ['React', 'Next.js', 'Tailwind', 'TypeScript'],
-    tagCategory: 'react',
-    bottomTag: '0 Requisitos Tóxicos',
-    jobUrl: '/vagas',
-  },
-  {
-    id: 'f2',
-    level: 'JÚNIOR',
-    verifiedTime: 'Verificado há 28 min',
-    title: 'Engenheiro de Software Backend Jr',
-    company: 'LogCloud SaaS',
-    location: 'Remoto (Brasil)',
-    salary: 'R$ 5.000 - R$ 6.200',
-    tags: ['Node.js', 'PostgreSQL', 'Prisma', 'Docker'],
-    tagCategory: 'node',
-    bottomTag: 'ATS: Lever Primário',
-    jobUrl: '/vagas',
-  },
-  {
-    id: 'f3',
-    level: 'ESTÁGIO',
-    verifiedTime: 'Verificado há 45 min',
-    title: 'Estágio em Desenvolvimento Fullstack',
-    company: 'Veloce Payments',
-    location: 'Híbrido (SP - Faria Lima)',
-    salary: 'Bolsa R$ 2.600 + Benefícios',
-    tags: ['JavaScript', 'React', 'Git', 'SQL Básico'],
-    tagCategory: 'estagio',
-    bottomTag: '6 Horas / Cursando Superior',
-    jobUrl: '/vagas',
-  },
-  {
-    id: 'f4',
-    level: 'JÚNIOR',
-    verifiedTime: 'Verificado há 1h',
-    title: 'Desenvolvedor Java Backend Jr',
-    company: 'OmniBank Core',
-    location: 'Remoto',
-    salary: 'R$ 5.200 - R$ 6.500',
-    tags: ['Java 17', 'Spring Boot', 'JPA / Hibernate', 'Kafka'],
-    tagCategory: 'java',
-    bottomTag: 'Greenhouse API',
-    jobUrl: '/vagas',
-  },
-  {
-    id: 'f5',
-    level: 'JÚNIOR',
-    verifiedTime: 'Verificado há 2h',
-    title: 'Analista de Dados / Python Jr',
-    company: 'DataMetrics Health',
-    location: 'Híbrido (Curitiba)',
-    salary: 'R$ 4.200 - R$ 5.000',
-    tags: ['Python', 'Pandas', 'SQL Avançado', 'Metabase'],
-    tagCategory: 'python',
-    bottomTag: 'Match Score: 95%',
-    jobUrl: '/vagas',
-  },
-  {
-    id: 'f6',
-    level: 'TRAINEE',
-    verifiedTime: 'Verificado há 3h',
-    title: 'Programa Trainee Engenharia de Software',
-    company: 'Grupo Nexus Cloud',
-    location: 'Remoto',
-    salary: 'R$ 6.000 + PLR',
-    tags: ['Lógica / Estruturas', 'Go / Node', 'Linux', 'Cloud Basics'],
-    tagCategory: 'estagio',
-    bottomTag: '18 Vagas Abertas',
-    jobUrl: '/vagas',
-  },
-];
-
 const FILTER_TABS = [
   { id: 'all', label: '[Todas as Vagas]' },
   { id: 'react', label: 'React / Next.js' },
@@ -145,11 +64,11 @@ function mapJobToCard(job: JobDTO): RadarJobCardData {
   return {
     id: job.id,
     level,
-    verifiedTime: `Verificado ${timeText}`,
+    verifiedTime: `Coletada ${timeText}`,
     title: job.title,
     company: job.company,
     location: job.location || 'Brasil / Remoto',
-    salary: job.salary || 'Salário a combinar',
+    salary: job.salary || 'Salário não informado',
     tags: job.keywords.length > 0 ? job.keywords.slice(0, 4) : ['Tech', level],
     tagCategory,
     bottomTag: `Fonte: ${domain}`,
@@ -160,10 +79,8 @@ function mapJobToCard(job: JobDTO): RadarJobCardData {
 export function LiveRadarSection({ initialJobs }: LiveRadarSectionProps) {
   const [activeTab, setActiveTab] = useState('all');
 
-  const allCards: RadarJobCardData[] =
-    initialJobs && initialJobs.length > 0
-      ? initialJobs.map(mapJobToCard)
-      : FALLBACK_RADAR_JOBS;
+  // Sem vagas reais, a seção mostra o estado vazio — nada de card fictício.
+  const allCards: RadarJobCardData[] = (initialJobs ?? []).map(mapJobToCard);
 
   const filteredJobs = allCards.filter((job) => {
     if (activeTab === 'all') return true;
@@ -177,19 +94,19 @@ export function LiveRadarSection({ initialJobs }: LiveRadarSectionProps) {
         <Reveal className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
           <div>
             <span className="text-[11px] font-bold uppercase tracking-widest text-blue-600 font-mono">
-              Radar em Execução
+              Radar de Vagas
             </span>
             <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl mt-1">
-              Oportunidades Filtradas em Tempo Real
+              Vagas Recentes do Catálogo
             </h2>
             <p className="text-sm text-slate-500 mt-1">
-              Vagas verificadas diretamente nas fontes primárias das empresas. Zero intermediários e zero taxas.
+              Vagas mais recentes coletadas do LinkedIn e do InHire, atualizadas a cada 2 horas.
             </p>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs text-blue-700 font-mono bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200 self-start md:self-auto">
             <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse-subtle" />
-            <span>Radar Ativo • Base Atualizada</span>
+            <span>Coleta a cada 2h</span>
           </div>
         </Reveal>
 
@@ -225,7 +142,7 @@ export function LiveRadarSection({ initialJobs }: LiveRadarSectionProps) {
               exit={{ opacity: 0 }}
               className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-500"
             >
-              Nenhuma vaga encontrada nesta categoria no momento.{' '}
+              Nenhuma vaga nesta categoria no catálogo no momento.{' '}
               <button
                 onClick={() => setActiveTab('all')}
                 className="text-blue-600 hover:underline font-semibold ml-1 cursor-pointer"
@@ -327,7 +244,7 @@ export function LiveRadarSection({ initialJobs }: LiveRadarSectionProps) {
               href="/vagas"
               className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline"
             >
-              Ver todas as centenas de vagas disponíveis no catálogo &rarr;
+              Ver todas as vagas do catálogo &rarr;
             </Link>
           </motion.div>
         </Reveal>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Layers, Filter, Zap, ShieldCheck } from 'lucide-react';
+import { Layers, Clock, Building2, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { StatsResponse } from '@/lib/types';
 import { Reveal, staggerContainerVariants, staggerItemVariants } from './Reveal';
@@ -13,27 +13,27 @@ export function StatsSection({ stats }: StatsSectionProps) {
   const cards = [
     {
       icon: Layers,
-      value: stats.totalJobs > 0 ? `${stats.totalJobs.toLocaleString('pt-BR')}+` : '1.480+',
-      label: 'Vagas analisadas por semana',
-      sub: 'Varredura contínua em 14 portais corporativos e ATS globais.',
+      value: stats.totalJobs.toLocaleString('pt-BR'),
+      label: 'Vagas no catálogo',
+      sub: 'Coletadas do LinkedIn e das empresas cadastradas no InHire.',
     },
     {
-      icon: Filter,
-      value: '68%',
-      label: 'Descartadas por falso Júnior',
-      sub: 'Eliminação algorítmica de vagas que exigiam > 2 anos ou liderança.',
+      icon: Clock,
+      value: stats.jobsLast7d.toLocaleString('pt-BR'),
+      label: 'Novas nos últimos 7 dias',
+      sub: 'Entradas recentes no catálogo, rodada após rodada.',
     },
     {
-      icon: Zap,
-      value: '0 min',
-      label: 'Delay no alerta via Telegram',
-      sub: 'Disparo por webhook instantâneo logo após validação semântica.',
+      icon: Building2,
+      value: stats.totalCompanies.toLocaleString('pt-BR'),
+      label: 'Empresas no catálogo',
+      sub: 'Empresas distintas com vagas catalogadas até agora.',
     },
     {
       icon: ShieldCheck,
-      value: '100%',
-      label: 'Gratuito e Open Source',
-      sub: 'Sem paywall, sem planos VIP, sem bloqueio de links diretos.',
+      value: '2h',
+      label: 'Intervalo entre coletas',
+      sub: 'Vagas novas de cada rodada vão para o Telegram e para o catálogo.',
     },
   ];
 
@@ -43,17 +43,17 @@ export function StatsSection({ stats }: StatsSectionProps) {
         {/* Cabeçalho com Reveal */}
         <Reveal className="text-center max-w-3xl mx-auto mb-16 space-y-3">
           <span className="text-[11px] font-bold uppercase tracking-widest text-blue-600 font-mono">
-            Telemetria Quantitativa
+            Números do Catálogo
           </span>
           <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            O Impacto do Filtro em Números Reais
+            O Catálogo em Números
           </h2>
           <p className="text-base text-slate-600">
-            Estatísticas consolidadas nas últimas 72 horas em toda a esteira de captura.
+            Dados reais do banco do DevScout, atualizados a cada coleta.
           </p>
         </Reveal>
 
-        {/* 4 Cards de Métricas com Stagger e Pop nos Big Numbers */}
+        {/* 4 Cards de Métricas reais do catálogo */}
         <motion.div
           variants={staggerContainerVariants}
           initial="hidden"

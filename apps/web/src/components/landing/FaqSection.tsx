@@ -9,23 +9,23 @@ export function FaqSection() {
   const faqs = [
     {
       q: 'Como o robô descarta vagas sênior disfarçadas de júnior?',
-      a: 'Nossa esteira analisa a descrição completa usando regras de NLP e filtros semânticos. Se identificarmos exigência de múltiplos anos de experiência (> 2 anos), domínio de dezenas de ferramentas simultâneas ou termos de liderança técnica, a vaga é sumariamente descartada.',
+      a: 'Com regras determinísticas sobre título, localização e descrição: vagas sênior, especialista, de liderança, fora da área dev ou sem trabalho remoto são descartadas. É um filtro por regras, não uma garantia perfeita — por isso cada card mantém o link original para você conferir os requisitos.',
     },
     {
       q: 'Preciso pagar alguma mensalidade ou fornecer dados de cartão?',
-      a: 'Não. O DevScout é 100% gratuito e open-source. Não possuímos planos VIP, paywalls ou cobranças ocultas para acessar vagas ou links de inscrição.',
+      a: 'Não. O DevScout é gratuito e de código aberto, sem planos pagos ou paywall para acessar as vagas e os links de inscrição.',
     },
     {
       q: 'Como funciona o bot de alertas no Telegram?',
-      a: 'Assim que os scrapers encontram e validam uma nova oportunidade compatível, uma mensagem é disparada instantaneamente para o canal público com cargo, empresa, modalidade e link direto de candidatura.',
+      a: 'A coleta roda a cada 2 horas. Ao fim de cada rodada, as vagas novas que passaram pelo filtro são enviadas ao canal com cargo, empresa e link direto da vaga.',
     },
     {
       q: 'O DevScout armazena meus dados pessoais ou currículo?',
-      a: 'Nenhum dado pessoal seu é coletado ou retido. Nós somos apenas uma ferramenta agregadora e purificadora de vagas. As candidaturas ocorrem 100% nos próprios portais oficiais das empresas (Gupy, Lever, Greenhouse, etc.).',
+      a: 'O DevScout não pede cadastro nem currículo. Ele só agrega vagas públicas do LinkedIn e do InHire; a candidatura acontece na página original da vaga, fora do DevScout.',
     },
     {
-      q: 'Posso contribuir com o código ou sugerir novos portais de scraping?',
-      a: 'Com certeza! O projeto tem código aberto no GitHub. Pull requests, issues com sugestões de novas fontes de scraping ou melhorias no algoritmo de filtro são muito bem-vindos.',
+      q: 'Posso contribuir com o código ou sugerir novas fontes de vagas?',
+      a: 'Sim! O projeto tem código aberto no GitHub. Pull requests e issues com sugestões de novas fontes ou melhorias no filtro são bem-vindos.',
     },
   ];
 
