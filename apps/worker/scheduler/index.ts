@@ -1,3 +1,4 @@
+import { GupyAdapter } from '../adapters/gupy.adapter';
 import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
 import { analyzeJob, SeniorityLevel } from '../analyzer';
@@ -23,6 +24,11 @@ function isInHireEnabled(): boolean {
 /** LinkedIn pode ser desligado para rodar só o InHire (ex.: validação em produção). */
 function isLinkedInEnabled(): boolean {
   return process.env.LINKEDIN_ENABLED !== 'false';
+}
+
+/** Gupy segue o mesmo padrão das outras fontes: ligada salvo GUPY_ENABLED=false. */
+function isGupyEnabled(): boolean {
+  return process.env.GUPY_ENABLED !== 'false';
 }
 
 interface CollectionResult {
@@ -58,6 +64,22 @@ async function collectInHire(keywords: string[], location: string): Promise<Coll
     return { jobs, failed: false };
   } catch (error) {
     console.error('[PIPELINE] InHire falhou nesta rodada:', error);
+    return { jobs: [], failed: true };
+  }
+}
+
+/**
+ * Coleta as vagas remotas do portal global da Gupy (termos amplos; o
+ * analyzer filtra nível/área). Falha isolada, como as outras fontes.
+ */
+async function collectGupy(keywords: string[], location: string): Promise<CollectionResult> {
+  try {
+    const adapter = new GupyAdapter();
+    const jobs = await adapter.fetchJobs({ keywords, location });
+    console.log(`[PIPELINE] Gupy: ${jobs.length} vagas remotas coletadas para análise.`);
+    return { jobs, failed: adapter.lastRun?.aborted ?? false };
+  } catch (error) {
+    console.error('[PIPELINE] Gupy falhou nesta rodada:', error);
     return { jobs: [], failed: true };
   }
 }
@@ -152,6 +174,11 @@ export async function runPipeline() {
       sources.push({ name: 'INHIRE', promise: collectInHire(keywords, location) });
     } else {
       console.log('[PIPELINE] InHire desligado (INHIRE_ENABLED=false).');
+    }
+    if (isGupyEnabled()) {
+      sources.push({ name: 'GUPY', promise: collectGupy(keywords, location) });
+    } else {
+      console.log('[PIPELINE] Gupy desligada (GUPY_ENABLED=false).');
     }
 
     const collected = await Promise.all(sources.map(s => s.promise));
