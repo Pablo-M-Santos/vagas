@@ -1,7 +1,7 @@
 import { GupyAdapter } from '../adapters/gupy.adapter';
 import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
-import { analyzeJob, SeniorityLevel } from '../analyzer';
+import { analyzeJob, DEFAULT_MAX_JOB_AGE_DAYS, SeniorityLevel } from '../analyzer';
 import { retryPendingNotifications } from './notification-retry';
 import { sendJobNotification } from '../bot/telegram';
 import {
@@ -24,6 +24,12 @@ function isInHireEnabled(): boolean {
 /** LinkedIn pode ser desligado para rodar só o InHire (ex.: validação em produção). */
 function isLinkedInEnabled(): boolean {
   return process.env.LINKEDIN_ENABLED !== 'false';
+}
+
+/** Janela de frescor em dias (MAX_JOB_AGE_DAYS); inválido/negativo volta ao padrão de 7. */
+function maxJobAgeDays(): number {
+  const parsed = Number.parseInt(process.env.MAX_JOB_AGE_DAYS ?? '', 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_MAX_JOB_AGE_DAYS;
 }
 
 /** Gupy segue o mesmo padrão das outras fontes: ligada salvo GUPY_ENABLED=false. */
@@ -157,7 +163,7 @@ export async function runPipeline() {
       send: (job) =>
         sendJobNotification({ ...job, seniority: job.seniority as SeniorityLevel }),
       markNotified: markJobNotified,
-      analyze: (job) => analyzeJob(job, []),
+      analyze: (job) => analyzeJob(job, [], { maxAgeDays: maxJobAgeDays() }),
     });
 
     const keywordsEnv = process.env.KEYWORDS_FILTER || 'Java,Vue,React,Junior,Júnior';
@@ -200,7 +206,7 @@ export async function runPipeline() {
       }
       seenInThisRun.add(jobKey);
 
-      const analysis = analyzeJob(job, keywords);
+      const analysis = analyzeJob(job, keywords, { maxAgeDays: maxJobAgeDays() });
       if (!analysis.approved) {
         funnel.rejectedByReason[analysis.reason] =
           (funnel.rejectedByReason[analysis.reason] || 0) + 1;

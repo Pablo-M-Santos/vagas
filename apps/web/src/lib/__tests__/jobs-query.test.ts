@@ -93,11 +93,11 @@ describe('buildFoldCte', () => {
 describe('buildJobsWhere', () => {
   const now = new Date('2026-12-17T12:00:00.000Z');
 
-  it('aplica o corte de 45 dias por padrão', () => {
+  it('aplica o corte de 7 dias por padrão', () => {
     const where = buildJobsWhere({}, now);
     expect(where.sql).toBe('WHERE COALESCE(postedAt, createdAt) >= ?');
-    // 17/12/2026 12:00Z menos 45 dias = 02/11/2026 12:00Z
-    expect(where.values).toEqual(['2026-11-02T12:00:00.000Z']);
+    // 17/12/2026 12:00Z menos 7 dias = 10/12/2026 12:00Z
+    expect(where.values).toEqual(['2026-12-10T12:00:00.000Z']);
   });
 
   it('retorna SQL vazio sem filtros quando incluirAntigas está ligado', () => {
@@ -172,11 +172,11 @@ describe('buildJobsSql / buildCountSql', () => {
     expect(count.values).toEqual(['%java%', '\\', 'CI&T']);
   });
 
-  it('contagem padrão também respeita o corte de 45 dias', () => {
+  it('contagem padrão também respeita o corte de 7 dias', () => {
     const now = new Date('2026-12-17T12:00:00.000Z');
     const count = buildCountSql({}, now);
     expect(count.sql).toContain('COALESCE(postedAt, createdAt) >= ?');
-    expect(count.values).toEqual(['2026-11-02T12:00:00.000Z']);
+    expect(count.values).toEqual(['2026-12-10T12:00:00.000Z']);
     expect(buildCountSql({ includeOld: true }, now).values).toHaveLength(0);
   });
 });
