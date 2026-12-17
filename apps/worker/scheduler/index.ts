@@ -1,9 +1,12 @@
 import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
-import { analyzeJob } from '../analyzer';
+import { analyzeJob, SeniorityLevel } from '../analyzer';
+import { retryPendingNotifications } from './notification-retry';
 import { sendJobNotification } from '../bot/telegram';
 import {
   finishExecutionLog,
+  listPendingNotificationJobs,
+  markJobNotified,
   saveJob,
   startExecutionLog,
 } from '../database/jobs.repository';
@@ -63,12 +66,16 @@ async function collectInHire(keywords: string[], location: string): Promise<Coll
  * Funil da rodada: sem estes números não dá para saber onde as vagas são
  * perdidas (coleta, filtro, duplicada ou notificação).
  */
-interface PipelineFunnel {
+export interface PipelineFunnel {
   collectedBySource: Record<string, number>;
   approved: number;
   rejectedByReason: Record<string, number>;
   duplicatesInRun: number;
   existing: number;
+  existingCrossSource: number;
+  retryAttempted: number;
+  retrySent: number;
+  retryFailed: number;
   saveErrors: number;
   newJobs: number;
   notified: number;
@@ -91,7 +98,10 @@ function logFunnel(funnel: PipelineFunnel): void {
   console.log(`[FUNIL] Aprovadas no filtro: ${funnel.approved}`);
   console.log(`[FUNIL] Rejeitadas por motivo: ${rejected}`);
   console.log(
-    `[FUNIL] Duplicadas na rodada: ${funnel.duplicatesInRun} · já existiam: ${funnel.existing} · erros ao salvar: ${funnel.saveErrors}`,
+    `[FUNIL] Duplicadas na rodada: ${funnel.duplicatesInRun} · já existiam: ${funnel.existing} · duplicadas entre fontes: ${funnel.existingCrossSource} · erros ao salvar: ${funnel.saveErrors}`,
+  );
+  console.log(
+    `[FUNIL] Reenvios de notificação: tentados=${funnel.retryAttempted} · enviados=${funnel.retrySent} · falhos=${funnel.retryFailed}`,
   );
   console.log(
     `[FUNIL] Novas: ${funnel.newJobs} · notificadas: ${funnel.notified} · falha de notificação: ${funnel.notifyFailed}`,
@@ -108,6 +118,10 @@ export async function runPipeline() {
     rejectedByReason: {},
     duplicatesInRun: 0,
     existing: 0,
+    existingCrossSource: 0,
+    retryAttempted: 0,
+    retrySent: 0,
+    retryFailed: 0,
     saveErrors: 0,
     newJobs: 0,
     notified: 0,
@@ -116,6 +130,14 @@ export async function runPipeline() {
   const failedSources: string[] = [];
 
   try {
+    await retryPendingNotifications(funnel, {
+      listPending: listPendingNotificationJobs,
+      send: (job) =>
+        sendJobNotification({ ...job, seniority: job.seniority as SeniorityLevel }),
+      markNotified: markJobNotified,
+      analyze: (job) => analyzeJob(job, []),
+    });
+
     const keywordsEnv = process.env.KEYWORDS_FILTER || 'Java,Vue,React,Junior,Júnior';
     const keywords = keywordsEnv.split(',').map(k => k.trim());
     const location = process.env.LOCATION_FILTER || 'Brasil';
@@ -169,6 +191,10 @@ export async function runPipeline() {
         funnel.existing++;
         continue;
       }
+      if (saveResult === 'EXISTING_CROSS_SOURCE') {
+        funnel.existingCrossSource++;
+        continue;
+      }
       if (saveResult === 'ERROR') {
         funnel.saveErrors++;
         continue;
@@ -182,6 +208,7 @@ export async function runPipeline() {
       });
       if (sent) {
         funnel.notified++;
+        await markJobNotified(job);
       } else {
         funnel.notifyFailed++;
         console.error(
