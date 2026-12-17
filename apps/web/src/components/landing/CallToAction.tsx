@@ -12,7 +12,7 @@ export function CallToAction() {
         {/* Badge */}
         <div className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50/80 px-3 py-1 text-xs font-semibold text-blue-700 font-mono">
           <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse-subtle" />
-          <span>ZERO SPAM. ZERO PAYWALLS. 100% CÓDIGO ABERTO.</span>
+          <span>GRATUITO. SEM PAYWALL. CÓDIGO ABERTO.</span>
         </div>
 
         {/* Headline */}
@@ -22,8 +22,8 @@ export function CallToAction() {
 
         {/* Subtitle */}
         <p className="text-base text-slate-600 max-w-2xl mx-auto">
-          Entre no canal do Telegram para receber alertas instantâneos ou acerte o
-          filtro perfeito no nosso Hub em tempo real.
+          Entre no canal do Telegram para receber as vagas novas de cada coleta
+          ou explore o catálogo web, atualizado a cada 2 horas.
         </p>
 
         {/* Ações com micro-interações de Hover e Tap */}
@@ -56,7 +56,7 @@ export function CallToAction() {
         <div className="pt-4 flex items-center justify-center gap-4 text-xs font-mono text-slate-400">
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Cluster operacional 24/7
+            Coleta automática a cada 2 horas
           </span>
           <span>•</span>
           <span>Sem necessidade de cadastro prévio</span>

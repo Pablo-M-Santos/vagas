@@ -2,36 +2,22 @@
 
 import { Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
+import type { StatsResponse } from '@/lib/types';
 import { Reveal, staggerContainerVariants, staggerItemVariants } from './Reveal';
 
-export function MarketTechRadar() {
-  const skills = [
-    {
-      name: 'TypeScript / Node.js',
-      percentage: 84,
-      sub: 'Dominante no ecossistema de startups, finanças e produtos digitais.',
-    },
-    {
-      name: 'React / Next.js',
-      percentage: 79,
-      sub: 'Padrão absoluto para posições frontend e fullstack de entrada.',
-    },
-    {
-      name: 'Docker & Git (Ferramental Base)',
-      percentage: 92,
-      sub: 'Pré-requisito obrigatório presente na imensa maioria das descrições.',
-    },
-    {
-      name: 'Java / Spring Boot',
-      percentage: 65,
-      sub: 'Maior volume em bancos, seguradoras e grandes ecossistemas legados.',
-    },
-    {
-      name: 'Python / SQL & Relacionais',
-      percentage: 58,
-      sub: 'Forte presença em engenharia de dados, automação e backend analítico.',
-    },
-  ];
+interface MarketTechRadarProps {
+  stats: StatsResponse;
+}
+
+export function MarketTechRadar({ stats }: MarketTechRadarProps) {
+  // Percentuais calculados do próprio catálogo: vagas que citam a tecnologia
+  // sobre o total de vagas catalogadas. Sem pesquisa externa nem número inventado.
+  const skills = stats.topKeywords.slice(0, 5).map((keyword) => ({
+    name: keyword.value,
+    percentage:
+      stats.totalJobs > 0 ? Math.round((keyword.count / stats.totalJobs) * 100) : 0,
+    sub: `${keyword.count.toLocaleString('pt-BR')} vaga(s) do catálogo citam esta tecnologia.`,
+  }));
 
   return (
     <section id="tech-radar" className="py-20 bg-white border-b border-slate-100">
@@ -40,14 +26,14 @@ export function MarketTechRadar() {
           {/* Lado Esquerdo: Headline e Callout com Reveal */}
           <Reveal className="lg:col-span-5 space-y-6">
             <span className="text-[11px] font-bold uppercase tracking-widest text-blue-600 font-mono">
-              Índice de Mercado
+              Tecnologias do Catálogo
             </span>
             <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl leading-tight">
-              O que as empresas realmente pedem no primeiro emprego?
+              Quais tecnologias aparecem nas vagas catalogadas?
             </h2>
             <p className="text-base text-slate-600 leading-relaxed">
-              Compilamos os requisitos das vagas júnior aprovadas pelo nosso filtro
-              nas últimas semanas. Pare de estudar tecnologias obsoletas e foque no núcleo que contrata.
+              Contagem real das tecnologias citadas nas vagas que estão no catálogo
+              do DevScout agora. Use como pista do que estudar, não como pesquisa de mercado.
             </p>
 
             {/* Insight do Radar Box */}
@@ -59,9 +45,9 @@ export function MarketTechRadar() {
                 <Sparkles size={16} />
               </div>
               <div>
-                <h4 className="text-xs font-bold text-slate-900">Insight do Radar:</h4>
+                <h4 className="text-xs font-bold text-slate-900">Como ler este gráfico:</h4>
                 <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
-                  Saber Git e Docker básico coloca seu currículo à frente de 73% dos candidatos iniciantes.
+                  O percentual é a fatia das vagas do catálogo que citam cada tecnologia. Ele muda conforme novas vagas entram a cada coleta.
                 </p>
               </div>
             </motion.div>
@@ -99,6 +85,11 @@ export function MarketTechRadar() {
                 <p className="text-[11px] text-slate-500 font-medium">{item.sub}</p>
               </motion.div>
             ))}
+            {skills.length === 0 && (
+              <p className="text-sm text-slate-500">
+                Ainda não há vagas catalogadas para montar este gráfico.
+              </p>
+            )}
           </motion.div>
         </div>
       </div>

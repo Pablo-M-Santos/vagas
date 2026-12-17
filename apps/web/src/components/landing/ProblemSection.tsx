@@ -17,8 +17,8 @@ export function ProblemSection() {
             O Caos da Busca Manual vs. O Algoritmo DevScout
           </h2>
           <p className="text-base text-slate-600">
-            Enquanto plataformas tradicionais transformaram a busca em um jogo exaustivo e sem retorno, a
-            telemetria autônoma restaura a precisão técnica.
+            Buscar vaga por vaga consome tempo e mistura níveis. O DevScout automatiza
+            a coleta e a triagem inicial para você olhar só o que faz sentido.
           </p>
         </Reveal>
 
@@ -80,15 +80,15 @@ export function ProblemSection() {
                     <X size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Candidatura tardia:</strong> Oportunidades encontradas dias depois, quando a triagem já atingiu 1.200 currículos.
+                    <strong className="text-slate-800 font-semibold">Candidatura tardia:</strong> Oportunidades encontradas dias depois, quando a triagem já avançou.
                   </div>
                 </li>
               </ul>
             </div>
 
             <div className="mt-8 pt-4 border-t border-rose-200/60 flex items-center justify-between text-xs font-mono text-slate-500">
-              <span>TAXA DE CONVERSÃO: &lt; 0.8%</span>
-              <span className="font-semibold text-rose-700">TEMPO GASTO: 18h/semana</span>
+              <span>BUSCA MANUAL: REPETITIVA</span>
+              <span className="font-semibold text-rose-700">SEM FILTRO DE NÍVEL</span>
             </div>
           </motion.div>
 
@@ -105,7 +105,7 @@ export function ProblemSection() {
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-slate-900">O Algoritmo DevScout</h3>
-                  <p className="text-xs text-blue-600 font-medium">Triagem determinística e impiedosa</p>
+                  <p className="text-xs text-blue-600 font-medium">Triagem automática por regras</p>
                 </div>
               </div>
 
@@ -115,7 +115,7 @@ export function ProblemSection() {
                     <Check size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Expurgo de sênior disfarçado:</strong> Rejeição algorítmica de requisitos de senioridade incompatíveis com nível inicial (&gt; 2 anos).
+                    <strong className="text-slate-800 font-semibold">Filtro de nível:</strong> Vagas de estágio, júnior e pleno passam; sênior, especialista e liderança são descartadas pelas regras do filtro.
                   </div>
                 </li>
 
@@ -124,7 +124,7 @@ export function ProblemSection() {
                     <Check size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Zero intermediários ou taxas:</strong> Apenas links diretos para ATS nativas (Greenhouse, Lever, Workable, Gupy, etc.).
+                    <strong className="text-slate-800 font-semibold">Link direto da vaga:</strong> Cada card leva à vaga original no LinkedIn ou na página da empresa no InHire, sem taxa do DevScout.
                   </div>
                 </li>
 
@@ -133,7 +133,7 @@ export function ProblemSection() {
                     <Check size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Deduplicação por assinatura:</strong> O robô gera um hash único da vaga para nunca reenviar oportunidades repetidas.
+                    <strong className="text-slate-800 font-semibold">Sem reenvio repetido:</strong> A mesma vaga, na mesma fonte, é catalogada uma vez e não volta como novidade nas coletas seguintes.
                   </div>
                 </li>
 
@@ -142,15 +142,15 @@ export function ProblemSection() {
                     <Check size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Alerta em tempo real:</strong> Seja um dos primeiros 10 a se candidatar, quando o recrutador ainda avalia manualmente.
+                    <strong className="text-slate-800 font-semibold">Alerta a cada coleta:</strong> A cada 2 horas, as vagas novas da rodada são enviadas ao Telegram e entram no catálogo web.
                   </div>
                 </li>
               </ul>
             </div>
 
             <div className="mt-8 pt-4 border-t border-blue-200/60 flex items-center justify-between text-xs font-mono text-slate-500">
-              <span className="text-blue-700 font-semibold">TAXA DE RELEVÂNCIA: 94%</span>
-              <span className="font-semibold text-emerald-600">ZERO HORAS PERDIDAS</span>
+              <span className="text-blue-700 font-semibold">FONTES: LINKEDIN + INHIRE</span>
+              <span className="font-semibold text-emerald-600">COLETA A CADA 2H</span>
             </div>
           </motion.div>
         </motion.div>

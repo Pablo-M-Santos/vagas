@@ -44,7 +44,7 @@ export function Hero() {
               <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/90 bg-blue-50/80 px-3.5 py-1 text-xs font-semibold text-blue-700">
                 <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse-subtle" />
                 <span className="tracking-wide uppercase font-mono text-[10px]">
-                  Monitoramento Autônomo 24/7 Ativo
+                  Coleta automática a cada 2 horas
                 </span>
               </div>
             </motion.div>
@@ -66,9 +66,9 @@ export function Hero() {
               variants={heroItemVariants}
               className="max-w-xl text-base text-slate-600 leading-relaxed sm:text-lg"
             >
-              Varredura contínua, deduplicação inteligente e filtro impiedoso contra
-              vagas sênior disfarçadas. 100% gratuito e automatizado para acelerar sua
-              entrada no mercado tech.
+              Coleta a cada 2 horas no LinkedIn e no InHire, com filtro de nível
+              para estágio, júnior e pleno remotos e deduplicação para não reenviar
+              a mesma vaga. Gratuito e de código aberto.
             </motion.p>
 
             {/* Botões de Ação com micro-interações */}
@@ -102,16 +102,16 @@ export function Hero() {
               className="grid grid-cols-3 gap-4 pt-6 border-t border-slate-100 max-w-lg"
             >
               <div>
-                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">14+</p>
-                <p className="text-xs text-slate-500 font-medium">Portais monitorados</p>
+                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">2</p>
+                <p className="text-xs text-slate-500 font-medium">Fontes: LinkedIn + InHire</p>
               </div>
               <div>
-                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">&lt; 3s</p>
-                <p className="text-xs text-slate-500 font-medium">Latência de trigger</p>
+                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">2h</p>
+                <p className="text-xs text-slate-500 font-medium">Intervalo entre coletas</p>
               </div>
               <div>
                 <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">0 R$</p>
-                <p className="text-xs text-slate-500 font-medium">Acesso irrestrito</p>
+                <p className="text-xs text-slate-500 font-medium">Gratuito, sem cadastro</p>
               </div>
             </motion.div>
           </motion.div>
@@ -133,34 +133,30 @@ export function Hero() {
                     <span className="h-3 w-3 rounded-full bg-amber-500/80 inline-block" />
                     <span className="h-3 w-3 rounded-full bg-emerald-500/80 inline-block" />
                   </div>
-                  <span className="text-[11px] text-slate-400 pl-2">devscout-daemon.sh --stream</span>
+                  <span className="text-[11px] text-slate-400 pl-2">devscout-worker (exemplo de log)</span>
                 </div>
                 <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 uppercase tracking-widest font-semibold">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse-subtle" />
-                  LIVE TAIL
+                  EXEMPLO
                 </span>
               </div>
 
               {/* Logs */}
               <div className="space-y-2 text-[11px] leading-relaxed select-none">
                 <p className="text-slate-400">
-                  <span className="text-blue-400">$</span> systemctl status devscout.service --no-pager
+                  <span className="text-blue-400">$</span> npm run worker:run-once
                 </p>
                 <p className="text-slate-300">
-                  <span className="text-blue-400">&gt; [CORE]</span> Cluster de telemetria inicializado:{' '}
-                  <span className="text-emerald-400 font-semibold">42 crawlers em execução</span>.
+                  <span className="text-blue-400">&gt; [COLETA]</span> LinkedIn + empresas cadastradas no InHire.
                 </p>
                 <p className="text-slate-300">
-                  <span className="text-purple-400">&gt; [BOT]</span> Scraping 14 portais ativos (Gupy, Greenhouse, Lever, LinkedIn, Kenoby)...
+                  <span className="text-purple-400">&gt; [FILTRO]</span> Nível (estágio/júnior/pleno), área dev e trabalho remoto.
                 </p>
                 <p className="text-slate-300">
-                  <span className="text-rose-400">&gt; [FILTER]</span> 42 falsas vagas júnior descartadas (exigência velada: 4+ anos).
-                </p>
-                <p className="text-slate-300">
-                  <span className="text-blue-400">&gt; [NLP]</span> Parsing de 18 novos payloads concluído com sucesso.
+                  <span className="text-rose-400">&gt; [DEDUP]</span> Vagas já catalogadas não são reenviadas.
                 </p>
                 <p className="text-emerald-400 font-semibold">
-                  <span>&gt; [MATCH]</span> 3 novas vagas Júnior/Estágio validadas e hash sincronizado!
+                  <span>&gt; [ALERTA]</span> Vagas novas vão para o Telegram e para o catálogo web.
                 </p>
               </div>
             </motion.div>
@@ -187,24 +183,24 @@ export function Hero() {
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700 font-mono">
-                    Júnior Verificado
+                    Exemplo de vaga
                   </span>
-                  <span className="text-[11px] text-slate-500 font-medium">100% Remoto</span>
+                  <span className="text-[11px] text-slate-500 font-medium">Remoto</span>
                 </div>
                 <div className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 font-mono">
                   <Sparkles size={12} />
-                  <span>MATCH 98%</span>
+                  <span>ILUSTRATIVO</span>
                 </div>
               </div>
 
               <div className="py-2.5">
-                <h4 className="text-sm font-bold text-slate-900">Frontend Developer Jr</h4>
+                <h4 className="text-sm font-bold text-slate-900">Desenvolvedor Frontend Júnior</h4>
                 <div className="mt-1 flex items-center gap-2 text-xs">
                   <span className="font-semibold text-emerald-600 font-mono">
-                    R$ 4.200 - R$ 5.500
+                    Salário não informado
                   </span>
                   <span className="text-slate-400">•</span>
-                  <span className="text-slate-500">CLT Full</span>
+                  <span className="text-slate-500">Exemplo</span>
                 </div>
               </div>
 
@@ -222,13 +218,13 @@ export function Hero() {
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
                 <span className="text-slate-400 flex items-center gap-1">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 inline-block" />
-                  Capturado há 4 min direto da ATS
+                  Card ilustrativo — vagas reais no catálogo
                 </span>
                 <Link
                   href="/vagas"
                   className="font-medium text-blue-600 hover:text-blue-700 flex items-center gap-0.5"
                 >
-                  <span>Ver detalhes</span>
+                  <span>Ver vagas reais</span>
                   <ExternalLink size={11} />
                 </Link>
               </div>

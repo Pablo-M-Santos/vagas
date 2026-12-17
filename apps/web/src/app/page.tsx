@@ -46,7 +46,7 @@ export default async function Home() {
         <PipelineSection />
         <LiveRadarSection initialJobs={recentJobs} />
         <StatsSection stats={stats} />
-        <MarketTechRadar />
+        <MarketTechRadar stats={stats} />
         <StackSection />
         <FaqSection />
         <CallToAction />

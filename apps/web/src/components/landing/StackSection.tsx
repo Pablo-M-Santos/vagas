@@ -9,32 +9,32 @@ export function StackSection() {
     {
       icon: Terminal,
       name: 'Node.js Engine',
-      desc: 'Processamento assíncrono para centenas de requisições paralelas sem engasgos de I/O.',
-      meta: 'Runtime Assíncrono',
+      desc: 'O worker que coleta e filtra as vagas a cada 2 horas, executado no GitHub Actions.',
+      meta: 'Worker de Coleta',
     },
     {
       icon: Database,
       name: 'Prisma ORM',
-      desc: 'Tipagem estrita de ponta a ponta e consultas estruturadas de alto desempenho.',
+      desc: 'Acesso tipado ao banco usado pelo worker e pelo catálogo web.',
       meta: 'Mapeamento Tipado',
     },
     {
       icon: Server,
-      name: 'SQLite Engine',
-      desc: 'Armazenamento em arquivo local ultraleve com latência de leitura inferior a 1 milissegundo.',
-      meta: 'Zero Infra Overhead',
+      name: 'Turso (libSQL)',
+      desc: 'Banco de dados em produção que guarda o catálogo de vagas e evita reenvios duplicados.',
+      meta: 'Banco Gerenciado',
     },
     {
       icon: Send,
       name: 'Telegram API',
-      desc: 'Distribuição massiva por push instantâneo sem filtros algorítmicos de redes sociais.',
-      meta: 'Push Instantâneo',
+      desc: 'Alertas das vagas novas de cada coleta, direto no canal do projeto.',
+      meta: 'Alertas por Rodada',
     },
     {
       icon: Code2,
       name: 'Next.js & Tailwind',
-      desc: 'Interface estática pré-renderizada para carregamento em frações de segundo no navegador.',
-      meta: 'Client-Side Otimizado',
+      desc: 'Landing e catálogo de vagas com busca e filtros, publicados na Vercel.',
+      meta: 'Interface Web',
     },
   ];
 
@@ -47,10 +47,10 @@ export function StackSection() {
             Engenharia Sob o Capô
           </span>
           <h2 className="text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">
-            Arquitetura Leve, Descentralizada e Rápida
+            Arquitetura Simples e Aberta
           </h2>
           <p className="text-base text-slate-600">
-            Construído para rodar em hardware modesto sem depender de serviços em nuvem onerosos.
+            Ferramentas reais do projeto, sem infraestrutura própria para manter.
           </p>
         </Reveal>
 
