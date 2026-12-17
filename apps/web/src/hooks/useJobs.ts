@@ -80,22 +80,35 @@ export function useJobs(filters: JobsQueryInput, initialJobs: JobsResponse | nul
   return { data: null, loading: true, error: null };
 }
 
-/** Opções dos selects de filtro (empresas com contagem). */
-export function useFilterOptions(initial: FiltersResponse | null): FiltersResponse | null {
-  const [fetched, setFetched] = useState<FiltersResponse | null>(null);
+/**
+ * Opções dos selects de filtro (empresas com contagem). As contagens seguem
+ * o mesmo corte de idade da listagem: ao alternar "incluir antigas", busca
+ * as opções daquele modo (o dado inicial do servidor vale para o modo em
+ * que a página carregou).
+ */
+export function useFilterOptions(
+  initial: FiltersResponse | null,
+  includeOld = false,
+): FiltersResponse | null {
+  const [fetched, setFetched] = useState<{ includeOld: boolean; data: FiltersResponse } | null>(
+    null,
+  );
+  const [initialIncludeOld] = useState(includeOld);
 
   useEffect(() => {
-    if (initial) return;
+    if (initial && includeOld === initialIncludeOld) return;
+    if (fetched && fetched.includeOld === includeOld) return;
 
     let alive = true;
+    const query = includeOld ? '?incluirAntigas=1' : '';
 
-    fetch('/api/filters', { headers: { accept: 'application/json' } })
+    fetch(`/api/filters${query}`, { headers: { accept: 'application/json' } })
       .then(async (response) => {
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return (await response.json()) as FiltersResponse;
       })
       .then((json) => {
-        if (alive) setFetched(json);
+        if (alive) setFetched({ includeOld, data: json });
       })
       .catch(() => {
         /* a lista de vagas continua funcional sem os selects */
@@ -104,7 +117,8 @@ export function useFilterOptions(initial: FiltersResponse | null): FiltersRespon
     return () => {
       alive = false;
     };
-  }, [initial]);
+  }, [initial, initialIncludeOld, includeOld, fetched]);
 
-  return initial ?? fetched;
+  if (fetched && fetched.includeOld === includeOld) return fetched.data;
+  return initial;
 }

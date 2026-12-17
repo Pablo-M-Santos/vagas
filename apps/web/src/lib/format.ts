@@ -78,3 +78,30 @@ export function truncate(text: string, max: number): string {
   const lastSpace = cut.lastIndexOf(' ');
   return `${(lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }
+
+/** Janela do badge "Nova" no card da vaga. */
+export const NEW_JOB_MAX_AGE_HOURS = 24;
+
+/** Data de referência da vaga: publicação quando existe, senão a coleta. */
+export function jobReferenceDate(
+  postedAt: string | null | undefined,
+  createdAt: string | null | undefined,
+): Date | null {
+  return toDate(postedAt ?? null) ?? toDate(createdAt ?? null);
+}
+
+/** Vaga fresca o bastante para o badge "Nova" (até 24h da referência). */
+export function isNewJob(
+  postedAt: string | null | undefined,
+  createdAt: string | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  const reference = jobReferenceDate(postedAt, createdAt);
+  if (!reference) return false;
+  return now.getTime() - reference.getTime() <= NEW_JOB_MAX_AGE_HOURS * 60 * 60 * 1000;
+}
+
+/** Corte ISO da expiração visual: referência anterior a isto fica oculta. */
+export function jobAgeCutoffIso(now: Date, maxAgeDays: number): string {
+  return new Date(now.getTime() - maxAgeDays * 24 * 60 * 60 * 1000).toISOString();
+}

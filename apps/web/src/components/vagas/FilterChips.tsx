@@ -27,7 +27,12 @@ export function FilterChips({ filters, onChange, onClear }: FilterChipsProps) {
         <button
           key={filter.key}
           type="button"
-          onClick={() => onChange({ [filter.key]: filter.key === 'sort' ? 'recent' : '' })}
+          onClick={() =>
+            onChange({
+              [filter.key]:
+                filter.key === 'sort' ? 'recent' : filter.key === 'includeOld' ? false : '',
+            })
+          }
           className="group inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-accent-soft px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:border-accent hover:bg-indigo-100"
         >
           <span className="text-slate-600">{filter.label}:</span>

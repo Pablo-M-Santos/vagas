@@ -24,6 +24,7 @@ describe('parseJobsQuery', () => {
       sort: 'recent',
       page: 1,
       pageSize: DEFAULT_PAGE_SIZE,
+      includeOld: false,
     });
   });
 
@@ -40,6 +41,13 @@ describe('parseJobsQuery', () => {
     expect(parse('pageSize=9999').pageSize).toBe(MAX_PAGE_SIZE);
     expect(parse('pageSize=0').pageSize).toBe(1);
     expect(parse('pageSize=abc').pageSize).toBe(DEFAULT_PAGE_SIZE);
+  });
+
+  it('lê incluirAntigas somente quando explícito', () => {
+    expect(parse('incluirAntigas=1').includeOld).toBe(true);
+    expect(parse('incluirAntigas=true').includeOld).toBe(true);
+    expect(parse('incluirAntigas=0').includeOld).toBe(false);
+    expect(parse('incluirAntigas=sim').includeOld).toBe(false);
   });
 
   it('normaliza q e company', () => {
@@ -83,13 +91,22 @@ describe('buildFoldCte', () => {
 });
 
 describe('buildJobsWhere', () => {
-  it('retorna SQL vazio sem filtros', () => {
-    expect(buildJobsWhere({}).sql).toBe('');
-    expect(buildJobsWhere({}).values).toHaveLength(0);
+  const now = new Date('2026-12-17T12:00:00.000Z');
+
+  it('aplica o corte de 45 dias por padrão', () => {
+    const where = buildJobsWhere({}, now);
+    expect(where.sql).toBe('WHERE COALESCE(postedAt, createdAt) >= ?');
+    // 17/12/2026 12:00Z menos 45 dias = 02/11/2026 12:00Z
+    expect(where.values).toEqual(['2026-11-02T12:00:00.000Z']);
+  });
+
+  it('retorna SQL vazio sem filtros quando incluirAntigas está ligado', () => {
+    expect(buildJobsWhere({ includeOld: true }, now).sql).toBe('');
+    expect(buildJobsWhere({ includeOld: true }, now).values).toHaveLength(0);
   });
 
   it('parametiza a busca (nunca interpola o input no SQL)', () => {
-    const where = buildJobsWhere({ q: "react' OR 1=1 --" });
+    const where = buildJobsWhere({ q: "react' OR 1=1 --", includeOld: true });
     expect(where.sql).toContain('_f1 LIKE ? ESCAPE ?');
     expect(where.sql).not.toContain("react' OR 1=1 --");
     // a entrada é normalizada (lowercase + sem acento) antes de virar pattern
@@ -97,18 +114,18 @@ describe('buildJobsWhere', () => {
   });
 
   it('normaliza acentos e curingas na busca', () => {
-    expect(buildJobsWhere({ q: 'Estágio' }).values[0]).toBe('%estagio%');
-    expect(buildJobsWhere({ q: '100%_x' }).values[0]).toBe('%100\\%\\_x%');
+    expect(buildJobsWhere({ q: 'Estágio', includeOld: true }).values[0]).toBe('%estagio%');
+    expect(buildJobsWhere({ q: '100%_x', includeOld: true }).values[0]).toBe('%100\\%\\_x%');
   });
 
   it('filtra por empresa exatamente', () => {
-    const where = buildJobsWhere({ company: 'CI&T' });
+    const where = buildJobsWhere({ company: 'CI&T', includeOld: true });
     expect(where.sql).toBe('WHERE company = ?');
     expect(where.values).toEqual(['CI&T']);
   });
 
   it('combina busca e empresa com AND', () => {
-    const where = buildJobsWhere({ q: 'java', company: 'CI&T' });
+    const where = buildJobsWhere({ q: 'java', company: 'CI&T', includeOld: true });
     expect(where.sql).toContain(' AND ');
     expect(where.values).toEqual(['%java%', '\\', 'CI&T']);
   });
@@ -149,10 +166,18 @@ describe('buildJobsSql / buildCountSql', () => {
   });
 
   it('conta com os mesmos filtros da listagem', () => {
-    const count = buildCountSql({ q: 'java', company: 'CI&T' });
+    const count = buildCountSql({ q: 'java', company: 'CI&T', includeOld: true });
     expect(count.sql).toContain('COUNT(*) AS total');
     expect(count.sql).toContain('_f1 LIKE ?');
     expect(count.values).toEqual(['%java%', '\\', 'CI&T']);
+  });
+
+  it('contagem padrão também respeita o corte de 45 dias', () => {
+    const now = new Date('2026-12-17T12:00:00.000Z');
+    const count = buildCountSql({}, now);
+    expect(count.sql).toContain('COALESCE(postedAt, createdAt) >= ?');
+    expect(count.values).toEqual(['2026-11-02T12:00:00.000Z']);
+    expect(buildCountSql({ includeOld: true }, now).values).toHaveLength(0);
   });
 });
 

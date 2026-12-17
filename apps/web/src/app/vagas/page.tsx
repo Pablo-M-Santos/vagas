@@ -32,7 +32,7 @@ async function loadInitialData(sp: Record<string, string | string[] | undefined>
   try {
     const [page, filters] = await Promise.all([
       fetchJobsPage(input),
-      fetchCompanyOptions(),
+      fetchCompanyOptions(input.includeOld),
     ]);
 
     const jobs: JobsResponse = {

@@ -1,8 +1,9 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from './db';
-import { escapeLike, foldAccents, parseKeywords, toIso } from './format';
+import { escapeLike, foldAccents, jobAgeCutoffIso, parseKeywords, toIso } from './format';
 import {
   DEFAULT_PAGE_SIZE,
+  MAX_JOB_AGE_DAYS,
   MAX_PAGE_SIZE,
   SORT_KEYS,
   parseJobsQuery,
@@ -11,7 +12,7 @@ import {
 import type { CountOption, JobDTO, SortKey, StatsResponse } from './types';
 
 // Reexporta para a API e os testes continuarem importando daqui.
-export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, SORT_KEYS, parseJobsQuery };
+export { DEFAULT_PAGE_SIZE, MAX_JOB_AGE_DAYS, MAX_PAGE_SIZE, SORT_KEYS, parseJobsQuery };
 export type { JobsQueryInput };/* ------------------------------------------------------------------ *
  * Busca sem acento (puro — coberto pelos testes)
  *
@@ -95,8 +96,19 @@ const SORT_SQL: Record<SortKey, Prisma.Sql> = {
  * Monta o WHERE dinâmico. Valores entram sempre como parâmetros (?),
  * nunca interpolados no texto do SQL.
  */
-export function buildJobsWhere(input: Pick<JobsQueryInput, 'q' | 'company'>): Prisma.Sql {
+export function buildJobsWhere(
+  input: Pick<JobsQueryInput, 'q' | 'company' | 'includeOld'>,
+  now: Date = new Date(),
+): Prisma.Sql {
   const conditions: Prisma.Sql[] = [];
+
+  // Expiração visual: sem incluirAntigas, só vagas dentro do corte de idade
+  // (mesma data de referência da ordenação "recent").
+  if (!input.includeOld) {
+    conditions.push(
+      Prisma.sql`COALESCE(postedAt, createdAt) >= ${jobAgeCutoffIso(now, MAX_JOB_AGE_DAYS)}`,
+    );
+  }
 
   if (input.q) {
     const pattern = `%${escapeLike(foldAccents(input.q))}%`;
@@ -112,8 +124,8 @@ export function buildJobsWhere(input: Pick<JobsQueryInput, 'q' | 'company'>): Pr
   return Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
 }
 
-export function buildJobsSql(input: JobsQueryInput): Prisma.Sql {
-  const where = buildJobsWhere(input);
+export function buildJobsSql(input: JobsQueryInput, now: Date = new Date()): Prisma.Sql {
+  const where = buildJobsWhere(input, now);
   const offset = (input.page - 1) * input.pageSize;
 
   return Prisma.sql`${buildSource(Boolean(input.q))}
@@ -123,8 +135,11 @@ export function buildJobsSql(input: JobsQueryInput): Prisma.Sql {
   `;
 }
 
-export function buildCountSql(input: Pick<JobsQueryInput, 'q' | 'company'>): Prisma.Sql {
-  const where = buildJobsWhere(input);
+export function buildCountSql(
+  input: Pick<JobsQueryInput, 'q' | 'company' | 'includeOld'>,
+  now: Date = new Date(),
+): Prisma.Sql {
+  const where = buildJobsWhere(input, now);
   return Prisma.sql`${buildCountSource(Boolean(input.q))} ${where}`;
 }
 
@@ -169,9 +184,10 @@ export async function fetchJobsPage(input: JobsQueryInput): Promise<{
   jobs: JobDTO[];
   total: number;
 }> {
+  const now = new Date();
   const [countRows, rows] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: unknown }>>(buildCountSql(input)),
-    prisma.$queryRaw<JobRow[]>(buildJobsSql(input)),
+    prisma.$queryRaw<Array<{ total: unknown }>>(buildCountSql(input, now)),
+    prisma.$queryRaw<JobRow[]>(buildJobsSql(input, now)),
   ]);
 
   return {
@@ -180,14 +196,25 @@ export async function fetchJobsPage(input: JobsQueryInput): Promise<{
   };
 }
 
-export async function fetchCompanyOptions(): Promise<CountOption[]> {
+export async function fetchCompanyOptions(includeOld = false): Promise<CountOption[]> {
+  // Mesmo corte da listagem: a sidebar não promete empresa cuja única vaga
+  // já expirou visualmente.
+  const cutoff = jobAgeCutoffIso(new Date(), MAX_JOB_AGE_DAYS);
   const rows = await prisma.$queryRaw<Array<{ company: string; count: unknown }>>(
-    Prisma.sql`
-      SELECT company, COUNT(*) AS count
-      FROM Job
-      GROUP BY company
-      ORDER BY count DESC, company COLLATE NOCASE ASC
-    `,
+    includeOld
+      ? Prisma.sql`
+          SELECT company, COUNT(*) AS count
+          FROM Job
+          GROUP BY company
+          ORDER BY count DESC, company COLLATE NOCASE ASC
+        `
+      : Prisma.sql`
+          SELECT company, COUNT(*) AS count
+          FROM Job
+          WHERE COALESCE(postedAt, createdAt) >= ${cutoff}
+          GROUP BY company
+          ORDER BY count DESC, company COLLATE NOCASE ASC
+        `,
   );
 
   return rows.map((r) => ({ value: r.company, count: toCount(r.count) }));
@@ -195,6 +222,8 @@ export async function fetchCompanyOptions(): Promise<CountOption[]> {
 
 export async function fetchStats(): Promise<StatsResponse> {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  // Stats do catálogo ativo: mesmo corte de expiração visual da listagem.
+  const cutoff = jobAgeCutoffIso(new Date(), MAX_JOB_AGE_DAYS);
 
   const [summary, keywordRows, lastJob] = await Promise.all([
     prisma.$queryRaw<Array<{ total: unknown; companies: unknown; recent: unknown }>>(
@@ -204,10 +233,11 @@ export async function fetchStats(): Promise<StatsResponse> {
           COUNT(DISTINCT company) AS companies,
           SUM(CASE WHEN createdAt >= ${sevenDaysAgo} THEN 1 ELSE 0 END) AS recent
         FROM Job
+        WHERE COALESCE(postedAt, createdAt) >= ${cutoff}
       `,
     ),
     prisma.$queryRaw<Array<{ matchedKeywords: string }>>(
-      Prisma.sql`SELECT matchedKeywords FROM Job`,
+      Prisma.sql`SELECT matchedKeywords FROM Job WHERE COALESCE(postedAt, createdAt) >= ${cutoff}`,
     ),
     prisma.$queryRaw<Array<{ createdAt: string | number }>>(
       Prisma.sql`SELECT createdAt FROM Job ORDER BY createdAt DESC LIMIT 1`,
