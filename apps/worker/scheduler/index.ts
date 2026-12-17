@@ -1,3 +1,4 @@
+import { AtsAdapter } from '../adapters/ats.adapter';
 import { GupyAdapter } from '../adapters/gupy.adapter';
 import { InHireAdapter } from '../adapters/inhire.adapter';
 import { LinkedInNativeAdapter } from '../adapters/linkedin-native.adapter';
@@ -30,6 +31,11 @@ function isLinkedInEnabled(): boolean {
 function maxJobAgeDays(): number {
   const parsed = Number.parseInt(process.env.MAX_JOB_AGE_DAYS ?? '', 10);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_MAX_JOB_AGE_DAYS;
+}
+
+/** ATS globais (Greenhouse/Ashby): ligados salvo ATS_ENABLED=false. */
+function isAtsEnabled(): boolean {
+  return process.env.ATS_ENABLED !== 'false';
 }
 
 /** Gupy segue o mesmo padrão das outras fontes: ligada salvo GUPY_ENABLED=false. */
@@ -86,6 +92,27 @@ async function collectGupy(keywords: string[], location: string): Promise<Collec
     return { jobs, failed: adapter.lastRun?.aborted ?? false };
   } catch (error) {
     console.error('[PIPELINE] Gupy falhou nesta rodada:', error);
+    return { jobs: [], failed: true };
+  }
+}
+
+/**
+ * Coleta vagas remotas BR dos boards públicos de ATS globais
+ * (Greenhouse/Ashby; empresas em data/ats-companies.ts). Volume
+ * elegível baixo, falha isolada por empresa/provider.
+ */
+async function collectAts(
+  provider: 'GREENHOUSE' | 'ASHBY',
+  keywords: string[],
+  location: string,
+): Promise<CollectionResult> {
+  try {
+    const adapter = new AtsAdapter(provider);
+    const jobs = await adapter.fetchJobs({ keywords, location });
+    console.log(`[PIPELINE] ${provider}: ${jobs.length} vagas remotas BR coletadas para análise.`);
+    return { jobs, failed: adapter.lastRun?.aborted ?? false };
+  } catch (error) {
+    console.error(`[PIPELINE] ${provider} falhou nesta rodada:`, error);
     return { jobs: [], failed: true };
   }
 }
@@ -185,6 +212,12 @@ export async function runPipeline() {
       sources.push({ name: 'GUPY', promise: collectGupy(keywords, location) });
     } else {
       console.log('[PIPELINE] Gupy desligada (GUPY_ENABLED=false).');
+    }
+    if (isAtsEnabled()) {
+      sources.push({ name: 'GREENHOUSE', promise: collectAts('GREENHOUSE', keywords, location) });
+      sources.push({ name: 'ASHBY', promise: collectAts('ASHBY', keywords, location) });
+    } else {
+      console.log('[PIPELINE] ATS globais desligados (ATS_ENABLED=false).');
     }
 
     const collected = await Promise.all(sources.map(s => s.promise));
