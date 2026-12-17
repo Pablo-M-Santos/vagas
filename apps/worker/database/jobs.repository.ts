@@ -1,13 +1,64 @@
 import { NormalizedJob } from "../../../packages/domain/src/job";
 import { prisma } from "./client";
+import { DedupCandidate, isCrossSourceDuplicate } from "./job-dedup";
 
-export type SaveJobResult = "NEW" | "EXISTING" | "ERROR";
+export type SaveJobResult =
+  | "NEW"
+  | "EXISTING"
+  | "EXISTING_CROSS_SOURCE"
+  | "ERROR";
+
+/**
+ * Quantas vagas recentes da outra plataforma varrer no dedup entre
+ * fontes. A comparação é em memória (título normalizado), então a janela
+ * limita o custo por vaga aprovada; duplicada antiga fora da janela pode
+ * passar, o que é preferível a varrer a tabela inteira a cada vaga.
+ */
+const CROSS_SOURCE_SCAN_LIMIT = 2000;
+
+/** Teto de reenvios de notificação por rodada (anti-enxurrada). */
+export const NOTIFICATION_RETRY_LIMIT = 20;
+
+/**
+ * Idade máxima (horas) para reenviar notificação pendente. Vagas antigas
+ * com status NEW de antes desta fatia (quando o status não era usado)
+ * ficam fora: sem isso, a primeira rodada reenviaria o histórico inteiro.
+ */
+export const NOTIFICATION_RETRY_MAX_AGE_HOURS = 48;
+
+/** Linha da tabela Job como devolvida pelo Prisma (campos usados aqui). */
+interface JobRow {
+  id: string;
+  externalJobId: string;
+  platform: string;
+  title: string;
+  company: string;
+  location: string | null;
+  jobUrl: string;
+  description: string;
+  matchedKeywords: string;
+  postedAt: Date | null;
+  tenantId: string | null;
+  createdAt: Date;
+}
+
+export interface PendingNotificationJob extends NormalizedJob {
+  id: string;
+  createdAt: Date;
+}
 
 /**
  * Persiste a vaga normalizada.
  * - `NEW`: novidade — sinal para disparar o alerta no Telegram.
- * - `EXISTING`: já estava no banco (duplicada de rodada anterior).
+ * - `EXISTING`: já estava no banco (mesma plataforma + externalJobId).
+ * - `EXISTING_CROSS_SOURCE`: mesma vaga já catalogada por outra fonte
+ *   (título normalizado idêntico + empresa compatível); não salva de novo
+ *   nem apaga o registro existente.
  * - `ERROR`: falha ao salvar (não confundir com duplicada no funil).
+ *
+ * A vaga nasce com status "NEW" = notificação pendente. Quem envia deve
+ * chamar `markJobNotified` após o envio confirmado; se o envio falhar, a
+ * vaga continua "NEW" e entra no reenvio da rodada seguinte.
  */
 export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
   try {
@@ -23,6 +74,15 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
         `[DB] Vaga já existe no banco: ${job.platform}_${job.externalJobId}`,
       );
       return "EXISTING";
+    }
+
+    const crossSource = await findCrossSourceDuplicate(job);
+    if (crossSource) {
+      console.log(
+        `[DB] Duplicada entre fontes: "${job.title}" (${job.company}, ${job.platform}) ` +
+          `já catalogada como ${crossSource.platform}_${crossSource.externalJobId} (${crossSource.company})`,
+      );
+      return "EXISTING_CROSS_SOURCE";
     }
 
     // Trata matchedKeywords para formato String do SQLite
@@ -55,6 +115,77 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
   } catch (error) {
     console.error("[DB ERROR] Erro ao salvar vaga:", error);
     return "ERROR";
+  }
+}
+
+/** Procura a mesma vaga já catalogada por outra plataforma. */
+async function findCrossSourceDuplicate(job: NormalizedJob) {
+  const others = await prisma.job.findMany({
+    where: { platform: { not: job.platform } },
+    orderBy: { createdAt: "desc" },
+    take: CROSS_SOURCE_SCAN_LIMIT,
+    select: { platform: true, externalJobId: true, title: true, company: true },
+  });
+  const candidates = others as Array<DedupCandidate & { externalJobId: string }>;
+  return candidates.find((other) => isCrossSourceDuplicate(job, other)) ?? null;
+}
+
+/**
+ * Marca a vaga como notificada (só após envio confirmado ao Telegram).
+ * Aceita o `id` do banco (reenvio) ou `platform + externalJobId`
+ * (vaga recém-salva, cujo id o scheduler não conhece).
+ */
+export async function markJobNotified(job: {
+  id?: string;
+  platform: string;
+  externalJobId: string;
+}): Promise<void> {
+  try {
+    await prisma.job.updateMany({
+      where: job.id
+        ? { id: job.id }
+        : { platform: job.platform, externalJobId: job.externalJobId },
+      data: { status: "NOTIFIED" },
+    });
+  } catch (error) {
+    // Se marcar falhar, a vaga pode ser reenviada na próxima rodada
+    // (at-least-once) — melhor do que perder a notificação.
+    console.error("[DB ERROR] Erro ao marcar vaga como notificada:", error);
+  }
+}
+
+/**
+ * Vagas salvas e ainda não notificadas, para reenvio na rodada seguinte.
+ * Limitadas por quantidade e idade (anti-enxurrada), mais antigas primeiro.
+ */
+export async function listPendingNotificationJobs(
+  limit: number = NOTIFICATION_RETRY_LIMIT,
+  maxAgeHours: number = NOTIFICATION_RETRY_MAX_AGE_HOURS,
+): Promise<PendingNotificationJob[]> {
+  try {
+    const since = new Date(Date.now() - maxAgeHours * 60 * 60 * 1000);
+    const rows = await prisma.job.findMany({
+      where: { status: "NEW", createdAt: { gte: since } },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+    });
+    return (rows as JobRow[]).map((row) => ({
+      id: row.id,
+      externalJobId: row.externalJobId,
+      platform: row.platform as PendingNotificationJob["platform"],
+      title: row.title,
+      company: row.company,
+      location: row.location,
+      jobUrl: row.jobUrl,
+      description: row.description,
+      matchedKeywords: row.matchedKeywords,
+      postedAt: row.postedAt,
+      tenantId: row.tenantId,
+      createdAt: row.createdAt,
+    }));
+  } catch (error) {
+    console.error("[DB ERROR] Erro ao listar notificações pendentes:", error);
+    return [];
   }
 }
 
