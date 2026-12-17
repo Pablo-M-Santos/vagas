@@ -159,12 +159,54 @@ export function detectSeniorityFromDescription(rawDescription: string): Descript
   return level ? { kind: 'LEVEL', level } : null;
 }
 
-export function analyzeJob(job: NormalizedJob, keywords: string[]): AnalysisResult {
+/** Janela de frescor padrão: só vaga publicada na última semana entra. */
+export const DEFAULT_MAX_JOB_AGE_DAYS = 7;
+
+export interface AnalyzeOptions {
+  /** Relógio injetável para teste; padrão: agora. */
+  now?: Date;
+  /** Idade máxima da publicação em dias; padrão DEFAULT_MAX_JOB_AGE_DAYS. */
+  maxAgeDays?: number;
+}
+
+/**
+ * Vaga antiga demais para a janela de frescor? Só bloqueia com data de
+ * publicação conhecida e válida: sem postedAt (InHire nem sempre traz)
+ * não bloqueia — a coleta a cada 2h + dedup cuidam, e bloquear sem data
+ * derrubaria fonte inteira por falta de campo. Data futura passa.
+ */
+export function isJobTooOld(
+  postedAt: Date | string | null | undefined,
+  now: Date,
+  maxAgeDays: number,
+): boolean {
+  if (!postedAt) return false;
+  const posted = postedAt instanceof Date ? postedAt : new Date(postedAt);
+  const postedMs = posted.getTime();
+  if (!Number.isFinite(postedMs)) return false;
+  return now.getTime() - postedMs > maxAgeDays * 24 * 60 * 60 * 1000;
+}
+
+export function analyzeJob(
+  job: NormalizedJob,
+  keywords: string[],
+  options: AnalyzeOptions = {},
+): AnalysisResult {
   const title = (job.title || '').toLowerCase();
   const description = (job.description || '').toLowerCase();
   const location = (job.location || '').toLowerCase();
   const company = (job.company || '').toLowerCase();
   const fullContext = `${title} ${description} ${location}`;
+
+  // 0. Janela de frescor (decisão 17/12/2026): vaga com publicação
+  //    conhecida há mais de MAX_JOB_AGE_DAYS dias não entra nem é
+  //    notificada, em todas as fontes — a estreia da Gupy catalogou
+  //    vaga de novembro porque a fonte traz o acervo inteiro. Sem data
+  //    conhecida não bloqueia (ver isJobTooOld).
+  const maxAgeDays = options.maxAgeDays ?? DEFAULT_MAX_JOB_AGE_DAYS;
+  if (isJobTooOld(job.postedAt, options.now ?? new Date(), maxAgeDays)) {
+    return { approved: false, reason: 'VAGA_ANTIGA', matchedKeywords: [], category: 'GERAL', seniority: 'JUNIOR', isRemote: true };
+  }
 
   // 1. Blacklist de Empresas
   const isIgnoredCompany = LinkedInNativeAdapter.BLOCKED_COMPANIES.some(

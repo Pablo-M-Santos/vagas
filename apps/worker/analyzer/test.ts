@@ -193,3 +193,46 @@ if (failures > 0) {
     process.exit(1);
 }
 console.log('\nTodos os casos de nível pela descrição passaram.');
+
+// --- Janela de frescor de 7 dias (decisão 17/12/2026) ---
+// A estreia da Gupy catalogou vaga publicada em novembro; vaga com
+// publicação conhecida há mais de 7 dias não entra, sem data não bloqueia.
+const freshnessNow = new Date('2026-12-17T18:00:00.000Z');
+const daysAgo = (days: number) => new Date(freshnessNow.getTime() - days * 24 * 60 * 60 * 1000);
+const freshBase: NormalizedJob = {
+    externalJobId: 'fresh',
+    platform: 'GUPY',
+    title: 'Desenvolvedor Java Pleno',
+    company: 'TechCorp',
+    location: 'Remoto',
+    jobUrl: 'http://test.com',
+    description: 'Vaga remota para desenvolvedor Java pleno.',
+    matchedKeywords: [],
+};
+const freshnessCases: Array<{
+    name: string;
+    postedAt?: Date | null;
+    approved: boolean;
+    reason?: string;
+}> = [
+    { name: 'publicada há 8 dias rejeita VAGA_ANTIGA', postedAt: daysAgo(8), approved: false, reason: 'VAGA_ANTIGA' },
+    { name: 'publicada há 40 dias (caso Gupy novembro) rejeita', postedAt: daysAgo(40), approved: false, reason: 'VAGA_ANTIGA' },
+    { name: 'publicada há 6 dias aprova', postedAt: daysAgo(6), approved: true },
+    { name: 'publicada há exatamente 7 dias aprova', postedAt: daysAgo(7), approved: true },
+    { name: 'sem data conhecida não bloqueia por idade', postedAt: null, approved: true },
+    { name: 'data inválida não bloqueia por idade', postedAt: new Date('lixo'), approved: true },
+];
+let freshnessFailures = 0;
+for (const c of freshnessCases) {
+    const r = analyzeJob({ ...freshBase, postedAt: c.postedAt }, [], { now: freshnessNow });
+    const ok = r.approved === c.approved && (c.reason === undefined || r.reason === c.reason);
+    console.log(
+        `${ok ? '✅' : '❌'} frescor: ${c.name} → approved=${r.approved} reason=${r.reason}`,
+    );
+    if (!ok) freshnessFailures++;
+}
+if (freshnessFailures > 0) {
+    console.error(`\n${freshnessFailures} caso(s) de janela de frescor falharam.`);
+    process.exit(1);
+}
+console.log('\nTodos os casos de janela de frescor passaram.');

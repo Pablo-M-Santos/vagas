@@ -10,10 +10,11 @@ export const MAX_PAGE_SIZE = 50;
 
 /**
  * Expiração visual do catálogo: por padrão só aparecem vagas cuja data de
- * referência (postedAt, ou createdAt quando não há postedAt) tem até 45
- * dias. O registro continua no banco; `incluirAntigas=1` mostra tudo.
+ * referência (postedAt, ou createdAt quando não há postedAt) tem até 7
+ * dias — catálogo sempre com vaga da semana (decisão 17/12/2026; era 45).
+ * O registro continua no banco; `incluirAntigas=1` mostra tudo.
  */
-export const MAX_JOB_AGE_DAYS = 45;
+export const MAX_JOB_AGE_DAYS = 7;
 export const SORT_KEYS: SortKey[] = ['recent', 'company', 'title'];
 
 export interface JobsQueryInput {

@@ -117,7 +117,7 @@ describe('isNewJob (badge Nova)', () => {
 describe('jobAgeCutoffIso (expiração visual)', () => {
   it('subtrai os dias do corte em UTC', () => {
     const now = new Date('2026-12-17T12:00:00.000Z');
-    expect(jobAgeCutoffIso(now, 45)).toBe('2026-11-02T12:00:00.000Z');
+    expect(jobAgeCutoffIso(now, 7)).toBe('2026-12-10T12:00:00.000Z');
     expect(jobAgeCutoffIso(now, 0)).toBe(now.toISOString());
   });
 });
