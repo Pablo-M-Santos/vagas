@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   escapeLike,
   foldAccents,
+  isNewJob,
+  jobAgeCutoffIso,
   parseKeywords,
   relativeTime,
   sourceDomain,
@@ -92,5 +94,30 @@ describe('truncate', () => {
   it('respeita o limite cortando em palavra', () => {
     expect(truncate('curto', 10)).toBe('curto');
     expect(truncate('uma frase bem longa aqui', 12)).toBe('uma frase…');
+  });
+});
+
+describe('isNewJob (badge Nova)', () => {
+  const now = new Date('2026-12-17T12:00:00.000Z');
+
+  it('marca vaga de até 24h pela data de publicação', () => {
+    expect(isNewJob('2026-12-17T11:00:00.000Z', '2026-12-10T12:00:00.000Z', now)).toBe(true);
+    expect(isNewJob('2026-12-16T12:00:00.000Z', null, now)).toBe(true);
+    expect(isNewJob('2026-12-16T11:59:59.000Z', null, now)).toBe(false);
+  });
+
+  it('usa a data de coleta quando não há publicação', () => {
+    expect(isNewJob(null, '2026-12-17T06:00:00.000Z', now)).toBe(true);
+    expect(isNewJob(null, '2026-12-01T12:00:00.000Z', now)).toBe(false);
+    expect(isNewJob(null, null, now)).toBe(false);
+    expect(isNewJob('lixo', 'lixo', now)).toBe(false);
+  });
+});
+
+describe('jobAgeCutoffIso (expiração visual)', () => {
+  it('subtrai os dias do corte em UTC', () => {
+    const now = new Date('2026-12-17T12:00:00.000Z');
+    expect(jobAgeCutoffIso(now, 45)).toBe('2026-11-02T12:00:00.000Z');
+    expect(jobAgeCutoffIso(now, 0)).toBe(now.toISOString());
   });
 });

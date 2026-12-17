@@ -7,6 +7,13 @@ import type { SortKey } from './types';
 
 export const DEFAULT_PAGE_SIZE = 20;
 export const MAX_PAGE_SIZE = 50;
+
+/**
+ * Expiração visual do catálogo: por padrão só aparecem vagas cuja data de
+ * referência (postedAt, ou createdAt quando não há postedAt) tem até 45
+ * dias. O registro continua no banco; `incluirAntigas=1` mostra tudo.
+ */
+export const MAX_JOB_AGE_DAYS = 45;
 export const SORT_KEYS: SortKey[] = ['recent', 'company', 'title'];
 
 export interface JobsQueryInput {
@@ -15,6 +22,8 @@ export interface JobsQueryInput {
   sort: SortKey;
   page: number;
   pageSize: number;
+  /** true = inclui vagas além do corte de MAX_JOB_AGE_DAYS. */
+  includeOld?: boolean;
 }
 
 function toInt(value: string | null, fallback: number): number {
@@ -38,6 +47,7 @@ export function parseJobsQuery(params: URLSearchParams): JobsQueryInput {
       MAX_PAGE_SIZE,
       Math.max(1, toInt(params.get('pageSize'), DEFAULT_PAGE_SIZE)),
     ),
+    includeOld: ['1', 'true'].includes(params.get('incluirAntigas') ?? ''),
   };
 }
 
@@ -53,6 +63,7 @@ export function toSearchParams(filters: JobsQueryInput): URLSearchParams {
   if (filters.sort !== 'recent') params.set('sort', filters.sort);
   if (filters.page > 1) params.set('page', String(filters.page));
   if (filters.pageSize !== DEFAULT_PAGE_SIZE) params.set('pageSize', String(filters.pageSize));
+  if (filters.includeOld) params.set('incluirAntigas', '1');
 
   return params;
 }
@@ -64,15 +75,22 @@ export function queryKey(filters: JobsQueryInput): string {
 
 /** Lista de filtros ativos (para exibir como chips removíveis). */
 export function activeFilters(filters: JobsQueryInput): Array<{
-  key: 'q' | 'company' | 'sort';
+  key: 'q' | 'company' | 'sort' | 'includeOld';
   label: string;
   value: string;
 }> {
-  const active: Array<{ key: 'q' | 'company' | 'sort'; label: string; value: string }> = [];
+  const active: Array<{
+    key: 'q' | 'company' | 'sort' | 'includeOld';
+    label: string;
+    value: string;
+  }> = [];
 
   if (filters.q) active.push({ key: 'q', label: 'Busca', value: filters.q });
   if (filters.company) active.push({ key: 'company', label: 'Empresa', value: filters.company });
   if (filters.sort !== 'recent') active.push({ key: 'sort', label: 'Ordenação', value: filters.sort });
+  if (filters.includeOld) {
+    active.push({ key: 'includeOld', label: 'Período', value: `mais de ${MAX_JOB_AGE_DAYS} dias` });
+  }
 
   return active;
 }

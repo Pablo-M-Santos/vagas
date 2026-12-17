@@ -2,7 +2,7 @@
 
 import { Check, RotateCcw } from 'lucide-react';
 import type { CountOption } from '@/lib/types';
-import type { JobsQueryInput } from '@/lib/filters';
+import { MAX_JOB_AGE_DAYS, type JobsQueryInput } from '@/lib/filters';
 
 interface FilterSidebarProps {
   filters: JobsQueryInput;
@@ -13,11 +13,14 @@ interface FilterSidebarProps {
 }
 
 /**
- * Filtros básicos (decisão do plano: por enquanto busca + empresa + ordenação).
- * O filtro de salário entra quando o campo existir no schema — ver FRONTEND.md Fase 4.
+ * Filtros básicos: busca + empresa + ordenação + período. Por padrão o
+ * catálogo oculta vagas com mais de MAX_JOB_AGE_DAYS dias; o toggle abaixo
+ * inclui as antigas (incluirAntigas=1 na URL).
  */
 export function FilterSidebar({ filters, companies, onChange, onClear, className }: FilterSidebarProps) {
-  const hasActiveFilters = Boolean(filters.q || filters.company || filters.sort !== 'recent');
+  const hasActiveFilters = Boolean(
+    filters.q || filters.company || filters.sort !== 'recent' || filters.includeOld,
+  );
 
   return (
     <div className={`rounded-xl border border-line bg-white p-5 shadow-sm ${className ?? ''}`}>
@@ -96,10 +99,21 @@ export function FilterSidebar({ filters, companies, onChange, onClear, className
       </div>
 
       <div className="mt-6 border-t border-line pt-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Salário</h3>
-        <p className="mt-2 text-xs text-muted">
-          Em breve — ainda não coletamos essa informação.
-        </p>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted">Período</h3>
+        <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-slate-600">
+          <input
+            type="checkbox"
+            checked={Boolean(filters.includeOld)}
+            onChange={(event) => onChange({ includeOld: event.target.checked })}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-indigo-600"
+          />
+          <span>
+            Incluir vagas com mais de {MAX_JOB_AGE_DAYS} dias
+            <span className="mt-0.5 block text-xs text-muted">
+              Por padrão mostramos só as recentes.
+            </span>
+          </span>
+        </label>
       </div>
     </div>
   );

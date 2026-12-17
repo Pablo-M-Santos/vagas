@@ -27,7 +27,7 @@ export type JobsInitialData = InitialData;
 export function JobsView({ initial }: { initial: JobsInitialData }) {
   const { filters, update, goToPage, clear } = useJobFilters();
   const { data, loading, error } = useJobs(filters, initial.jobs);
-  const options = useFilterOptions(initial.filters);
+  const options = useFilterOptions(initial.filters, Boolean(filters.includeOld));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const resultsRef = useRef<HTMLElement>(null);
 

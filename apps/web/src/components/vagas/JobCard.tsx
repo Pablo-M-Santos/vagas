@@ -1,5 +1,5 @@
 import { Building2, Clock, ExternalLink, MapPin } from 'lucide-react';
-import { relativeTime, sourceDomain } from '@/lib/format';
+import { isNewJob, relativeTime, sourceDomain } from '@/lib/format';
 import type { JobDTO } from '@/lib/types';
 
 interface JobCardProps {
@@ -13,11 +13,13 @@ const PLATFORM_LABELS: Record<string, string> = {
 };
 
 /**
- * Card da vaga: título (link completo), empresa, local, salário quando
- * existir, keywords e o link de origem abrindo em nova aba.
+ * Card da vaga: título (link completo), empresa, local, badge "Nova" para
+ * vagas de até 24h, salário somente quando existir, keywords e o link de
+ * origem abrindo em nova aba.
  */
 export function JobCard({ job }: JobCardProps) {
   const when = relativeTime(job.postedAt ?? job.createdAt);
+  const isNew = isNewJob(job.postedAt, job.createdAt);
   const platformLabel = PLATFORM_LABELS[job.platform] ?? job.platform;
 
   return (
@@ -53,17 +55,20 @@ export function JobCard({ job }: JobCardProps) {
           </div>
         </div>
 
-        <div className="shrink-0 text-right">
-          {job.salary ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">
-              {job.salary}
-            </span>
-          ) : (
-            <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">
-              Salário não informado
-            </span>
-          )}
-        </div>
+        {isNew || job.salary ? (
+          <div className="flex shrink-0 flex-col items-end gap-1.5 text-right">
+            {isNew ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
+                Nova
+              </span>
+            ) : null}
+            {job.salary ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">
+                {job.salary}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {job.keywords.length > 0 ? (
