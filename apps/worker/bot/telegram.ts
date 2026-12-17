@@ -41,6 +41,8 @@ export async function sendJobNotification(
     LINKEDIN: 'LinkedIn',
     INHIRE: 'InHire',
     GUPY: 'Gupy',
+    GREENHOUSE: 'Greenhouse',
+    ASHBY: 'Ashby',
   };
   const sourceLabel = sourceLabels[job.platform] ?? job.platform;
 
