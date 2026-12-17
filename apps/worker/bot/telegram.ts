@@ -37,7 +37,12 @@ export async function sendJobNotification(
   };
 
   const levelBadge = job.seniority ? seniorityLabels[job.seniority] : '💻 Dev';
-  const sourceLabel = job.platform === 'INHIRE' ? 'InHire' : 'LinkedIn';
+  const sourceLabels: Record<string, string> = {
+    LINKEDIN: 'LinkedIn',
+    INHIRE: 'InHire',
+    GUPY: 'Gupy',
+  };
+  const sourceLabel = sourceLabels[job.platform] ?? job.platform;
 
   const message = `
 🌍 <b>VAGA 100% REMOTA — DEV SCOUT</b>
