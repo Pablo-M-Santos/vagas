@@ -19,7 +19,7 @@ export function escapeHtml(text: string): string {
 }
 
 export type TelegramJob = NormalizedJob & {
-  category?: string;
+  category?: string | null;
   seniority?: SeniorityLevel;
 };
 

@@ -102,8 +102,8 @@ export function Hero() {
               className="grid grid-cols-3 gap-4 pt-6 border-t border-slate-100 max-w-lg"
             >
               <div>
-                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">2</p>
-                <p className="text-xs text-slate-500 font-medium">Fontes: LinkedIn + InHire</p>
+                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">6</p>
+                <p className="text-xs text-slate-500 font-medium">Fontes: LinkedIn, InHire, Gupy e mais</p>
               </div>
               <div>
                 <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">2h</p>

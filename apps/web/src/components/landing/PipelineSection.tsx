@@ -8,8 +8,8 @@ export function PipelineSection() {
     {
       step: '01',
       title: 'Coleta Programada',
-      desc: 'A cada 2 horas, o worker coleta vagas do LinkedIn e das empresas cadastradas no InHire.',
-      highlight: '> 2 fontes monitoradas',
+      desc: 'A cada 2 horas, o worker coleta vagas de LinkedIn, InHire, Gupy, Greenhouse, Ashby e Comunidades GitHub.',
+      highlight: '> 6 fontes monitoradas',
       isPrimary: false,
     },
     {

@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchCompanyOptions } from '@/lib/jobs-query';
-import type { FiltersResponse } from '@/lib/types';
+import { fetchFilterOptions } from '@/lib/jobs-query';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,12 +8,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const includeOld = ['1', 'true'].includes(
       request.nextUrl.searchParams.get('incluirAntigas') ?? '',
     );
-    const companies = await fetchCompanyOptions(includeOld);
-
-    const payload: FiltersResponse = {
-      companies,
-      total: companies.reduce((sum, c) => sum + c.count, 0),
-    };
+    const payload = await fetchFilterOptions(includeOld);
 
     return NextResponse.json(payload, {
       headers: { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=120' },

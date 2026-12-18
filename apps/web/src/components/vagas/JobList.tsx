@@ -11,10 +11,11 @@ interface JobListProps {
   loading: boolean;
   hasFilters: boolean;
   onClear: () => void;
+  onOpen: (job: JobDTO) => void;
 }
 
 /** Lista com entrada escalonada dos cards (desligada se o usuário pedir menos movimento). */
-export function JobList({ jobs, loading, hasFilters, onClear }: JobListProps) {
+export function JobList({ jobs, loading, hasFilters, onClear, onOpen }: JobListProps) {
   const reduceMotion = useReducedMotion();
 
   if (loading) return <JobsSkeleton />;
@@ -39,7 +40,7 @@ export function JobList({ jobs, loading, hasFilters, onClear }: JobListProps) {
               delay: reduceMotion ? 0 : Math.min(index, 8) * 0.04,
             }}
           >
-            <JobCard job={job} />
+            <JobCard job={job} onOpen={onOpen} />
           </motion.li>
         ))}
       </AnimatePresence>

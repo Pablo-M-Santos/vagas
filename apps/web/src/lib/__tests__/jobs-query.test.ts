@@ -21,6 +21,10 @@ describe('parseJobsQuery', () => {
     expect(parse('')).toEqual({
       q: undefined,
       company: undefined,
+      seniority: undefined,
+      platform: undefined,
+      category: undefined,
+      stack: undefined,
       sort: 'recent',
       page: 1,
       pageSize: DEFAULT_PAGE_SIZE,
@@ -48,6 +52,21 @@ describe('parseJobsQuery', () => {
     expect(parse('incluirAntigas=true').includeOld).toBe(true);
     expect(parse('incluirAntigas=0').includeOld).toBe(false);
     expect(parse('incluirAntigas=sim').includeOld).toBe(false);
+  });
+
+  it('lê nível, fonte, categoria e stack válidos', () => {
+    const parsed = parse('nivel=PLENO&fonte=GUPY&categoria=BACKEND&stack=java');
+    expect(parsed.seniority).toBe('PLENO');
+    expect(parsed.platform).toBe('GUPY');
+    expect(parsed.category).toBe('BACKEND');
+    expect(parsed.stack).toBe('java');
+  });
+
+  it('descarta nível, fonte e categoria inválidos', () => {
+    const parsed = parse('nivel=SENIOR&fonte=DROP&categoria=GERENTE');
+    expect(parsed.seniority).toBeUndefined();
+    expect(parsed.platform).toBeUndefined();
+    expect(parsed.category).toBeUndefined();
   });
 
   it('normaliza q e company', () => {
@@ -122,6 +141,18 @@ describe('buildJobsWhere', () => {
     const where = buildJobsWhere({ company: 'CI&T', includeOld: true });
     expect(where.sql).toBe('WHERE company = ?');
     expect(where.values).toEqual(['CI&T']);
+  });
+
+  it('filtra por nível, fonte, categoria e stack parametrizados', () => {
+    const where = buildJobsWhere(
+      { seniority: 'PLENO', platform: 'GUPY', category: 'BACKEND', stack: 'Java', includeOld: true },
+      now,
+    );
+    expect(where.sql).toContain('COALESCE(seniority, CASE');
+    expect(where.sql).toContain('platform = ?');
+    expect(where.sql).toContain('COALESCE(category, CASE');
+    expect(where.sql).toContain('lower(matchedKeywords) LIKE ?');
+    expect(where.values).toEqual(['PLENO', 'GUPY', 'BACKEND', '%java%', '\\']);
   });
 
   it('combina busca e empresa com AND', () => {
