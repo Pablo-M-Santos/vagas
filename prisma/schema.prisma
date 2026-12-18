@@ -35,9 +35,6 @@ model Job {
   @@index([seniority])
   @@index([category])
   @@index([platform])
-  @@index([seniority])
-  @@index([category])
-  @@index([platform])
 }
 
 model ExecutionLog {
