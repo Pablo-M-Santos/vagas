@@ -18,6 +18,9 @@ model Job {
   jobUrl          String
   description     String
   matchedKeywords String
+  seniority       String? // ESTAGIO | TRAINEE | JUNIOR | PLENO (analyzer; null = vaga antiga)
+  category        String? // FRONTEND | BACKEND | FULLSTACK | MOBILE | GERAL
+  workModel       String? // REMOTO (catálogo só aprova remoto; null = vaga antiga)
   status          String    @default("NEW")
   postedAt        DateTime?
   firstSeenAt     DateTime?
@@ -29,6 +32,12 @@ model Job {
 
   @@unique([platform, externalJobId])
   @@index([tenantId])
+  @@index([seniority])
+  @@index([category])
+  @@index([platform])
+  @@index([seniority])
+  @@index([category])
+  @@index([platform])
 }
 
 model ExecutionLog {

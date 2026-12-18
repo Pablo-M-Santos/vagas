@@ -9,7 +9,15 @@ import {
   parseJobsQuery,
   type JobsQueryInput,
 } from './filters';
-import type { CountOption, JobDTO, SortKey, StatsResponse } from './types';
+import type {
+  CountOption,
+  FiltersResponse,
+  JobDTO,
+  JobDetailDTO,
+  SortKey,
+  StatsResponse,
+} from './types';
+import { classifyJob, cleanDescription } from './classification';
 
 // Reexporta para a API e os testes continuarem importando daqui.
 export { DEFAULT_PAGE_SIZE, MAX_JOB_AGE_DAYS, MAX_PAGE_SIZE, SORT_KEYS, parseJobsQuery };
@@ -96,10 +104,32 @@ const SORT_SQL: Record<SortKey, Prisma.Sql> = {
  * Monta o WHERE dinâmico. Valores entram sempre como parâmetros (?),
  * nunca interpolados no texto do SQL.
  */
-export function buildJobsWhere(
-  input: Pick<JobsQueryInput, 'q' | 'company' | 'includeOld'>,
-  now: Date = new Date(),
-): Prisma.Sql {
+/**
+ * Classificação efetiva no SQL: coluna persistida quando existe; vaga antiga
+ * (NULL) deriva do título/prefixo da descrição, na mesma precedência do
+ * analyzer. Texto fixo, sem input do usuário.
+ */
+export const SENIORITY_SQL = `COALESCE(seniority, CASE
+  WHEN lower(title) LIKE '%estag%' OR lower(title) LIKE '%estág%' OR lower(title) LIKE '%intern%' THEN 'ESTAGIO'
+  WHEN lower(title) LIKE '%trainee%' THEN 'TRAINEE'
+  WHEN lower(title) LIKE '%pleno%' OR lower(title) LIKE '% pl %' OR lower(title) LIKE '%pl -%' OR lower(title) LIKE '%mid%' THEN 'PLENO'
+  WHEN lower(title) LIKE '%junior%' OR lower(title) LIKE '%júnior%' OR lower(title) LIKE '% jr%' OR lower(title) LIKE '%entry%' THEN 'JUNIOR'
+END)`;
+
+export const CATEGORY_SQL = `COALESCE(category, CASE
+  WHEN description LIKE '[Categoria: FRONTEND]%' THEN 'FRONTEND'
+  WHEN description LIKE '[Categoria: BACKEND]%' THEN 'BACKEND'
+  WHEN description LIKE '[Categoria: FULLSTACK]%' THEN 'FULLSTACK'
+  WHEN description LIKE '[Categoria: MOBILE]%' THEN 'MOBILE'
+  WHEN description LIKE '[Categoria: GERAL]%' THEN 'GERAL'
+END)`;
+
+type WhereInput = Pick<
+  JobsQueryInput,
+  'q' | 'company' | 'seniority' | 'platform' | 'category' | 'stack' | 'includeOld'
+>;
+
+export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prisma.Sql {
   const conditions: Prisma.Sql[] = [];
 
   // Expiração visual: sem incluirAntigas, só vagas dentro do corte de idade
@@ -120,6 +150,25 @@ export function buildJobsWhere(
     conditions.push(Prisma.sql`company = ${input.company}`);
   }
 
+  if (input.seniority) {
+    conditions.push(Prisma.sql`${Prisma.raw(SENIORITY_SQL)} = ${input.seniority}`);
+  }
+
+  if (input.platform) {
+    conditions.push(Prisma.sql`platform = ${input.platform}`);
+  }
+
+  if (input.category) {
+    conditions.push(Prisma.sql`${Prisma.raw(CATEGORY_SQL)} = ${input.category}`);
+  }
+
+  if (input.stack) {
+    const pattern = `%${escapeLike(input.stack.toLowerCase())}%`;
+    conditions.push(
+      Prisma.sql`lower(matchedKeywords) LIKE ${pattern} ESCAPE ${'\\'}`,
+    );
+  }
+
   if (conditions.length === 0) return Prisma.empty;
   return Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
 }
@@ -136,7 +185,7 @@ export function buildJobsSql(input: JobsQueryInput, now: Date = new Date()): Pri
 }
 
 export function buildCountSql(
-  input: Pick<JobsQueryInput, 'q' | 'company' | 'includeOld'>,
+  input: WhereInput,
   now: Date = new Date(),
 ): Prisma.Sql {
   const where = buildJobsWhere(input, now);
@@ -155,13 +204,18 @@ interface JobRow {
   jobUrl: string;
   description: string;
   matchedKeywords: string;
+  seniority: string | null;
+  category: string | null;
+  workModel: string | null;
   platform: string;
   postedAt: string | number | null;
   createdAt: string | number;
 }
 
 export function mapJobRow(row: JobRow): JobDTO {
+  const classification = classifyJob(row);
   return {
+    ...classification,
     id: row.id,
     title: row.title,
     company: row.company,
@@ -173,6 +227,18 @@ export function mapJobRow(row: JobRow): JobDTO {
     postedAt: toIso(row.postedAt),
     createdAt: toIso(row.createdAt) ?? new Date().toISOString(),
   };
+}
+
+export function mapJobDetailRow(row: JobRow): JobDetailDTO {
+  return { ...mapJobRow(row), description: cleanDescription(row.description) };
+}
+
+/** Detalhe de uma vaga para o drawer (descrição completa, sem prefixo técnico). */
+export async function fetchJobById(id: string): Promise<JobDetailDTO | null> {
+  const rows = await prisma.$queryRaw<JobRow[]>(
+    Prisma.sql`SELECT * FROM Job WHERE id = ${id} LIMIT 1`,
+  );
+  return rows[0] ? mapJobDetailRow(rows[0]) : null;
 }
 
 function toCount(value: unknown): number {
@@ -196,28 +262,63 @@ export async function fetchJobsPage(input: JobsQueryInput): Promise<{
   };
 }
 
-export async function fetchCompanyOptions(includeOld = false): Promise<CountOption[]> {
-  // Mesmo corte da listagem: a sidebar não promete empresa cuja única vaga
-  // já expirou visualmente.
+/**
+ * Opções de filtro com contagem, no mesmo corte de idade da listagem:
+ * a sidebar nunca promete um filtro cuja única vaga já expirou visualmente.
+ */
+export async function fetchFilterOptions(includeOld = false): Promise<FiltersResponse> {
   const cutoff = jobAgeCutoffIso(new Date(), MAX_JOB_AGE_DAYS);
-  const rows = await prisma.$queryRaw<Array<{ company: string; count: unknown }>>(
-    includeOld
-      ? Prisma.sql`
-          SELECT company, COUNT(*) AS count
-          FROM Job
-          GROUP BY company
-          ORDER BY count DESC, company COLLATE NOCASE ASC
-        `
-      : Prisma.sql`
-          SELECT company, COUNT(*) AS count
-          FROM Job
-          WHERE COALESCE(postedAt, createdAt) >= ${cutoff}
-          GROUP BY company
-          ORDER BY count DESC, company COLLATE NOCASE ASC
-        `,
-  );
+  const ageWhere = includeOld
+    ? Prisma.empty
+    : Prisma.sql`WHERE COALESCE(postedAt, createdAt) >= ${cutoff}`;
 
-  return rows.map((r) => ({ value: r.company, count: toCount(r.count) }));
+  const group = (expression: Prisma.Sql) =>
+    prisma.$queryRaw<Array<{ value: string; count: unknown }>>(
+      Prisma.sql`SELECT ${expression} AS value, COUNT(*) AS count FROM Job ${ageWhere}
+        GROUP BY value HAVING value IS NOT NULL
+        ORDER BY count DESC, value COLLATE NOCASE ASC`,
+    );
+
+  const [companies, platforms, seniorities, categories, keywordRows] = await Promise.all([
+    group(Prisma.sql`company`),
+    group(Prisma.sql`platform`),
+    group(Prisma.raw(SENIORITY_SQL)),
+    group(Prisma.raw(CATEGORY_SQL)),
+    prisma.$queryRaw<Array<{ matchedKeywords: string }>>(
+      Prisma.sql`SELECT matchedKeywords FROM Job ${ageWhere}`,
+    ),
+  ]);
+
+  const toOptions = (rows: Array<{ value: string; count: unknown }>): CountOption[] =>
+    rows.map((r) => ({ value: r.value, count: toCount(r.count) }));
+
+  const counter = new Map<string, number>();
+  for (const row of keywordRows) {
+    for (const keyword of parseKeywords(row.matchedKeywords)) {
+      const key = keyword.trim().toLowerCase();
+      if (!key || key === 'desenvolvimento') continue;
+      counter.set(key, (counter.get(key) ?? 0) + 1);
+    }
+  }
+  const keywords: CountOption[] = [...counter.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 16)
+    .map(([value, count]) => ({ value, count }));
+
+  const companyOptions = toOptions(companies);
+  return {
+    companies: companyOptions,
+    platforms: toOptions(platforms),
+    seniorities: toOptions(seniorities),
+    categories: toOptions(categories),
+    keywords,
+    total: companyOptions.reduce((sum, c) => sum + c.count, 0),
+  };
+}
+
+/** Compatibilidade: opções de empresa (usado em testes/rotas antigas). */
+export async function fetchCompanyOptions(includeOld = false): Promise<CountOption[]> {
+  return (await fetchFilterOptions(includeOld)).companies;
 }
 
 export async function fetchStats(): Promise<StatsResponse> {

@@ -37,6 +37,9 @@ interface JobRow {
   jobUrl: string;
   description: string;
   matchedKeywords: string;
+  seniority: string | null;
+  category: string | null;
+  workModel: string | null;
   postedAt: Date | null;
   tenantId: string | null;
   createdAt: Date;
@@ -101,6 +104,9 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
         description:
           job.description || `${job.title} na empresa ${job.company}`,
         matchedKeywords: keywordsFormatted,
+        seniority: job.seniority ?? null,
+        category: job.category ?? null,
+        workModel: job.workModel ?? null,
         postedAt: job.postedAt || new Date(),
         firstSeenAt: new Date(),
         tenantId: job.tenantId ?? null,
@@ -179,6 +185,9 @@ export async function listPendingNotificationJobs(
       jobUrl: row.jobUrl,
       description: row.description,
       matchedKeywords: row.matchedKeywords,
+      seniority: row.seniority as PendingNotificationJob["seniority"],
+      category: row.category as PendingNotificationJob["category"],
+      workModel: row.workModel as PendingNotificationJob["workModel"],
       postedAt: row.postedAt,
       tenantId: row.tenantId,
       createdAt: row.createdAt,

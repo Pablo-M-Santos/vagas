@@ -30,13 +30,19 @@ export function FilterChips({ filters, onChange, onClear }: FilterChipsProps) {
           onClick={() =>
             onChange({
               [filter.key]:
-                filter.key === 'sort' ? 'recent' : filter.key === 'includeOld' ? false : '',
+                filter.key === 'sort'
+                  ? 'recent'
+                  : filter.key === 'includeOld'
+                    ? false
+                    : filter.key === 'q' || filter.key === 'company'
+                      ? ''
+                      : undefined,
             })
           }
           className="group inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-accent-soft px-3 py-1.5 text-xs font-medium text-accent transition-colors hover:border-accent hover:bg-indigo-100"
         >
           <span className="text-slate-600">{filter.label}:</span>
-          <span className="max-w-[14ch] truncate">
+          <span className="max-w-[22ch] truncate">
             {filter.key === 'sort' ? SORT_LABELS[filter.value] ?? filter.value : filter.value}
           </span>
           <X size={13} aria-hidden className="opacity-60 group-hover:opacity-100" />
