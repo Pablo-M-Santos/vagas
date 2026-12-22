@@ -12,7 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import { isNewJob, relativeTime } from '@/lib/format';
-import { CATEGORY_LABELS, SENIORITY_LABELS, platformLabel } from '@/lib/classification';
+import {
+  CATEGORY_LABELS,
+  SENIORITY_LABELS,
+  parseDescriptionBlocks,
+  platformLabel,
+  visibleStackLabels,
+} from '@/lib/classification';
 import type { JobDTO, JobDetailDTO } from '@/lib/types';
 
 interface JobDetailProps {
@@ -34,6 +40,7 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
     failed: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
 
@@ -56,7 +63,7 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
       });
 
     return () => controller.abort();
-  }, [job]);
+  }, [job, attempt]);
 
   useEffect(() => {
     if (!job) return;
@@ -98,10 +105,9 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
   const failed = Boolean(result && result.id === job.id && result.failed);
   const when = relativeTime(job.postedAt ?? job.createdAt);
   const isNew = isNewJob(job.postedAt, job.createdAt);
-  const paragraphs = (detail?.description ?? '')
-    .split(/\n{2,}/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean);
+  const blocks = detail ? parseDescriptionBlocks(detail.description) : [];
+  // Keywords do detalhe quando ele chegou; senão as do card (mesma vaga).
+  const stackLabels = visibleStackLabels(detail?.keywords ?? job.keywords);
 
   async function copyLink() {
     try {
@@ -140,7 +146,7 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
                 {SENIORITY_LABELS[job.seniority]}
               </span>
             ) : null}
-            {job.category && job.category !== 'GERAL' ? (
+            {job.category ? (
               <span className="rounded-full bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-inset ring-slate-200">
                 {CATEGORY_LABELS[job.category]}
               </span>
@@ -184,14 +190,14 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
             ) : null}
           </div>
 
-          {job.keywords.length > 0 ? (
+          {stackLabels.length > 0 ? (
             <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="Tecnologias">
-              {job.keywords.map((keyword) => (
+              {stackLabels.map((label) => (
                 <li
-                  key={keyword}
+                  key={label}
                   className="rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent"
                 >
-                  {keyword}
+                  {label}
                 </li>
               ))}
             </ul>
@@ -201,24 +207,63 @@ export function JobDetail({ job, onClose }: JobDetailProps) {
             Descrição da vaga
           </h3>
           {detail ? (
-            paragraphs.length > 0 ? (
+            blocks.length > 0 ? (
               <div className="mt-3 space-y-3 text-sm leading-relaxed text-slate-700">
-                {paragraphs.map((paragraph, index) => (
-                  <p key={index} className="whitespace-pre-line">
-                    {paragraph}
-                  </p>
-                ))}
+                {blocks.map((block, index) => {
+                  if (block.type === 'heading') {
+                    return (
+                      <h4
+                        key={index}
+                        className="pt-2 text-sm font-bold text-ink first:pt-0"
+                      >
+                        {block.text}
+                      </h4>
+                    );
+                  }
+                  if (block.type === 'list') {
+                    return (
+                      <ul key={index} className="list-disc space-y-1.5 pl-5">
+                        {block.items.map((item, itemIndex) => (
+                          <li key={itemIndex} className="[overflow-wrap:anywhere]">
+                            {item}
+                          </li>
+                        ))}
+                      </ul>
+                    );
+                  }
+                  return (
+                    <p
+                      key={index}
+                      className="whitespace-pre-line [overflow-wrap:anywhere]"
+                    >
+                      {block.text}
+                    </p>
+                  );
+                })}
               </div>
             ) : (
               <p className="mt-3 text-sm text-muted">
-                A fonte não trouxe descrição completa. Veja todos os detalhes no anúncio original.
+                A fonte não trouxe a descrição completa desta vaga. Veja todos os detalhes no
+                anúncio original.
               </p>
             )
           ) : failed ? (
-            <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              Não foi possível carregar a descrição agora. Você ainda pode abrir o anúncio
-              original e se candidatar.
-            </p>
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+              <p>
+                Não foi possível carregar a descrição agora. Você ainda pode abrir o anúncio
+                original e se candidatar.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setResult(null);
+                  setAttempt((value) => value + 1);
+                }}
+                className="mt-2.5 rounded-full border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 transition-colors hover:border-amber-400"
+              >
+                Tentar de novo
+              </button>
+            </div>
           ) : (
             <div className="mt-3 space-y-2" aria-label="Carregando descrição">
               {Array.from({ length: 6 }).map((_, index) => (

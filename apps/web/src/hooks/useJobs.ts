@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { queryKey, toSearchParams, type JobsQueryInput } from '@/lib/filters';
 import type { FiltersResponse, JobsResponse } from '@/lib/types';
 
@@ -80,24 +80,46 @@ export function useJobs(filters: JobsQueryInput, initialJobs: JobsResponse | nul
   return { data: null, loading: true, error: null };
 }
 
+export interface FilterOptionsState {
+  /** Opções do modo atual (recentes/antigas), ou null se ainda não carregou. */
+  options: FiltersResponse | null;
+  loading: boolean;
+  /** true quando /api/filters falhou: a sidebar mostra erro + retry. */
+  error: boolean;
+  retry: () => void;
+}
+
 /**
- * Opções dos selects de filtro (empresas com contagem). As contagens seguem
- * o mesmo corte de idade da listagem: ao alternar "incluir antigas", busca
- * as opções daquele modo (o dado inicial do servidor vale para o modo em
- * que a página carregou).
+ * Opções dos filtros com contagem. As contagens seguem o mesmo corte de
+ * idade da listagem: ao alternar "incluir antigas", busca as opções
+ * daquele modo (o dado inicial do servidor vale para o modo em que a
+ * página carregou).
+ *
+ * Falha de /api/filters NUNCA vira skeleton infinito (incidente
+ * 22/12/2026): o erro é exposto para a sidebar mostrar mensagem e botão
+ * "Tentar de novo", e os filtros por enum continuam utilizáveis sem
+ * contagem enquanto isso.
  */
 export function useFilterOptions(
   initial: FiltersResponse | null,
   includeOld = false,
-): FiltersResponse | null {
-  const [fetched, setFetched] = useState<{ includeOld: boolean; data: FiltersResponse } | null>(
-    null,
-  );
+): FilterOptionsState {
   const [initialIncludeOld] = useState(includeOld);
+  const [cache, setCache] = useState<Partial<Record<'recent' | 'old', FiltersResponse>>>(
+    () =>
+      initial
+        ? { [initialIncludeOld ? 'old' : 'recent']: initial }
+        : {},
+  );
+  const [failed, setFailed] = useState<Partial<Record<'recent' | 'old', boolean>>>({});
+  const [attempt, setAttempt] = useState(0);
+
+  const mode = includeOld ? 'old' : 'recent';
+  const options = cache[mode] ?? null;
+  const error = Boolean(failed[mode]) && !options;
 
   useEffect(() => {
-    if (initial && includeOld === initialIncludeOld) return;
-    if (fetched && fetched.includeOld === includeOld) return;
+    if (cache[mode] || failed[mode]) return;
 
     let alive = true;
     const query = includeOld ? '?incluirAntigas=1' : '';
@@ -108,17 +130,21 @@ export function useFilterOptions(
         return (await response.json()) as FiltersResponse;
       })
       .then((json) => {
-        if (alive) setFetched({ includeOld, data: json });
+        if (alive) setCache((prev) => ({ ...prev, [mode]: json }));
       })
       .catch(() => {
-        /* a lista de vagas continua funcional sem os selects */
+        if (alive) setFailed((prev) => ({ ...prev, [mode]: true }));
       });
 
     return () => {
       alive = false;
     };
-  }, [initial, initialIncludeOld, includeOld, fetched]);
+  }, [cache, failed, includeOld, mode, attempt]);
 
-  if (fetched && fetched.includeOld === includeOld) return fetched.data;
-  return initial;
+  const retry = useCallback(() => {
+    setFailed((prev) => ({ ...prev, [mode]: false }));
+    setAttempt((value) => value + 1);
+  }, [mode]);
+
+  return { options, loading: !options && !error, error, retry };
 }

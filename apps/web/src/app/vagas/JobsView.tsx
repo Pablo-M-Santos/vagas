@@ -35,7 +35,12 @@ export type JobsInitialData = InitialData;
 export function JobsView({ initial }: { initial: JobsInitialData }) {
   const { filters, update, goToPage, clear } = useJobFilters();
   const { data, loading, error } = useJobs(filters, initial.jobs);
-  const options = useFilterOptions(initial.filters, Boolean(filters.includeOld));
+  const {
+    options,
+    loading: filtersLoading,
+    error: filtersError,
+    retry: retryFilters,
+  } = useFilterOptions(initial.filters, Boolean(filters.includeOld));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<JobDTO | null>(null);
   const resultsRef = useRef<HTMLElement>(null);
@@ -170,6 +175,9 @@ export function JobsView({ initial }: { initial: JobsInitialData }) {
         <p className="text-sm text-muted" aria-live="polite">
           {loading ? (
             'Buscando vagas…'
+          ) : error ? (
+            // Em erro não mostramos "0 vagas": zero é resultado, não falha.
+            'Não foi possível carregar as vagas agora.'
           ) : (
             <>
               <strong className="font-semibold text-ink">{pluralVagas(total)}</strong>
@@ -202,6 +210,9 @@ export function JobsView({ initial }: { initial: JobsInitialData }) {
           <FilterSidebar
             filters={filters}
             options={options}
+            loading={filtersLoading}
+            error={filtersError}
+            onRetry={retryFilters}
             onChange={update}
             onClear={clear}
             className="lg:sticky lg:top-24"

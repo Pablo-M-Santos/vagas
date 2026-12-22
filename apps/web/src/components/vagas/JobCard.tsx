@@ -2,7 +2,12 @@
 
 import { Building2, ChevronRight, Clock, ExternalLink, Globe2, MapPin } from 'lucide-react';
 import { isNewJob, relativeTime } from '@/lib/format';
-import { CATEGORY_LABELS, SENIORITY_LABELS, platformLabel } from '@/lib/classification';
+import {
+  CATEGORY_LABELS,
+  SENIORITY_LABELS,
+  platformLabel,
+  visibleStackLabels,
+} from '@/lib/classification';
 import type { JobDTO } from '@/lib/types';
 
 interface JobCardProps {
@@ -36,6 +41,7 @@ export function JobCard({ job, onOpen }: JobCardProps) {
   const when = relativeTime(job.postedAt ?? job.createdAt);
   const isNew = isNewJob(job.postedAt, job.createdAt);
   const initial = job.company.trim().charAt(0).toUpperCase() || '?';
+  const stackLabels = visibleStackLabels(job.keywords);
 
   return (
     <article className="group relative rounded-2xl border border-line bg-white p-5 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-indigo-300 hover:shadow-lg hover:shadow-indigo-100">
@@ -50,7 +56,7 @@ export function JobCard({ job, onOpen }: JobCardProps) {
             {SENIORITY_LABELS[job.seniority]}
           </Badge>
         ) : null}
-        {job.category && job.category !== 'GERAL' ? (
+        {job.category ? (
           <Badge className="bg-slate-50 text-slate-600 ring-slate-200">
             {CATEGORY_LABELS[job.category]}
           </Badge>
@@ -104,19 +110,19 @@ export function JobCard({ job, onOpen }: JobCardProps) {
         ) : null}
       </div>
 
-      {job.keywords.length > 0 ? (
+      {stackLabels.length > 0 ? (
         <ul className="mt-3.5 flex flex-wrap gap-1.5" aria-label="Tecnologias">
-          {job.keywords.slice(0, 8).map((keyword) => (
+          {stackLabels.slice(0, 8).map((label) => (
             <li
-              key={keyword}
+              key={label}
               className="rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent"
             >
-              {keyword}
+              {label}
             </li>
           ))}
-          {job.keywords.length > 8 ? (
+          {stackLabels.length > 8 ? (
             <li className="rounded-md bg-slate-50 px-2 py-0.5 text-xs font-medium text-muted">
-              +{job.keywords.length - 8}
+              +{stackLabels.length - 8}
             </li>
           ) : null}
         </ul>

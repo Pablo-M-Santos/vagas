@@ -29,28 +29,38 @@ function toUrlSearchParams(sp: Record<string, string | string[] | undefined>): U
 async function loadInitialData(sp: Record<string, string | string[] | undefined>): Promise<JobsInitialData> {
   const input = parseJobsQuery(toUrlSearchParams(sp));
 
-  try {
-    const [page, filters] = await Promise.all([
-      fetchJobsPage(input),
-      fetchFilterOptions(input.includeOld),
-    ]);
+  // Vagas e filtros são independentes: se só um falhar, o outro ainda
+  // renderiza no SSR (antes, Promise.all descartava os dois e a sidebar
+  // ficava em skeleton para sempre quando /api/filters quebrava).
+  const [pageResult, filtersResult] = await Promise.allSettled([
+    fetchJobsPage(input),
+    fetchFilterOptions(input.includeOld),
+  ]);
 
-    const jobs: JobsResponse = {
+  let jobs: JobsResponse | null = null;
+  if (pageResult.status === 'fulfilled') {
+    const page = pageResult.value;
+    jobs = {
       data: page.jobs,
       meta: {
         total: page.total,
-        page: input.page,
+        page: page.page,
         pageSize: input.pageSize,
         pages: Math.max(1, Math.ceil(page.total / input.pageSize)),
       },
     };
-
-    return { jobs, filters };
-  } catch (error) {
-    console.error('[vagas/ssr]', error);
-    // O client component cai no fetch da API e mostra o erro amigável.
-    return { jobs: null, filters: null };
+  } else {
+    console.error('[vagas/ssr] vagas', pageResult.reason);
   }
+
+  let filters: JobsInitialData['filters'] = null;
+  if (filtersResult.status === 'fulfilled') {
+    filters = filtersResult.value;
+  } else {
+    console.error('[vagas/ssr] filtros', filtersResult.reason);
+  }
+
+  return { jobs, filters };
 }
 
 function ListFallback() {
