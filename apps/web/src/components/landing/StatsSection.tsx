@@ -31,7 +31,7 @@ export function StatsSection({ stats }: StatsSectionProps) {
     },
     {
       icon: ShieldCheck,
-      value: '2h',
+      value: '1h',
       label: 'Intervalo entre coletas',
       sub: 'Vagas novas de cada rodada vão para o Telegram e para o catálogo.',
     },

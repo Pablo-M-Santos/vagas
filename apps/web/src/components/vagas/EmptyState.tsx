@@ -17,7 +17,7 @@ export function EmptyState({ hasFilters, onClear }: EmptyStateProps) {
       <p className="mt-1.5 max-w-sm text-sm text-muted">
         {hasFilters
           ? 'Tente outra palavra-chave, remova um filtro ou limpe tudo para ver a lista completa.'
-          : 'O coletor ainda não salvou vagas. Volte em alguns minutos — ele roda a cada 2 horas.'}
+          : 'O coletor ainda não salvou vagas. Volte em alguns minutos — ele roda de hora em hora.'}
       </p>
       {hasFilters ? (
         <button

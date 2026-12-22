@@ -8,7 +8,7 @@ export function PipelineSection() {
     {
       step: '01',
       title: 'Coleta Programada',
-      desc: 'A cada 2 horas, o worker coleta vagas de LinkedIn, InHire, Gupy, Greenhouse, Ashby e Comunidades GitHub.',
+      desc: 'De hora em hora, o worker coleta vagas de LinkedIn, InHire, Gupy, Greenhouse, Ashby e Comunidades GitHub.',
       highlight: '> 6 fontes monitoradas',
       isPrimary: false,
     },
@@ -37,7 +37,7 @@ export function PipelineSection() {
       step: '05',
       title: 'Alerta e Catálogo',
       desc: 'Vagas novas da rodada são enviadas ao canal do Telegram e aparecem no catálogo web.',
-      highlight: '> A cada coleta (2h)',
+      highlight: '> A cada coleta (1h)',
       isPrimary: false,
     },
   ];

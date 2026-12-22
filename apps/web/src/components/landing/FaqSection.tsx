@@ -17,11 +17,11 @@ export function FaqSection() {
     },
     {
       q: 'Como funciona o bot de alertas no Telegram?',
-      a: 'A coleta roda a cada 2 horas. Ao fim de cada rodada, as vagas novas que passaram pelo filtro são enviadas ao canal com cargo, empresa e link direto da vaga.',
+      a: 'A coleta roda de hora em hora. Ao fim de cada rodada, as vagas novas que passaram pelo filtro são enviadas ao canal com cargo, empresa e link direto da vaga.',
     },
     {
       q: 'O DevScout armazena meus dados pessoais ou currículo?',
-      a: 'O DevScout não pede cadastro nem currículo. Ele só agrega vagas públicas do LinkedIn e do InHire; a candidatura acontece na página original da vaga, fora do DevScout.',
+      a: 'O DevScout não pede cadastro nem currículo. Ele só agrega vagas públicas de LinkedIn, InHire, Gupy, Greenhouse, Ashby e comunidades GitHub; a candidatura acontece na página original da vaga, fora do DevScout.',
     },
     {
       q: 'Posso contribuir com o código ou sugerir novas fontes de vagas?',

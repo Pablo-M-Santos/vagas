@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "DevScout",
     description:
-      "Vagas de TI júnior e estágio, filtradas automaticamente e atualizadas a cada 2 horas.",
+      "Vagas de TI júnior e estágio, filtradas automaticamente e atualizadas de hora em hora.",
     type: "website",
     locale: "pt_BR",
   },

@@ -44,7 +44,7 @@ export function Hero() {
               <div className="inline-flex items-center gap-2 rounded-full border border-blue-200/90 bg-blue-50/80 px-3.5 py-1 text-xs font-semibold text-blue-700">
                 <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse-subtle" />
                 <span className="tracking-wide uppercase font-mono text-[10px]">
-                  Coleta automática a cada 2 horas
+                  Coleta automática de hora em hora
                 </span>
               </div>
             </motion.div>
@@ -66,7 +66,7 @@ export function Hero() {
               variants={heroItemVariants}
               className="max-w-xl text-base text-slate-600 leading-relaxed sm:text-lg"
             >
-              Coleta a cada 2 horas no LinkedIn e no InHire, com filtro de nível
+              Coleta de hora em hora em 6 fontes, com filtro de nível
               para estágio, júnior e pleno remotos e deduplicação para não reenviar
               a mesma vaga. Gratuito e de código aberto.
             </motion.p>
@@ -106,7 +106,7 @@ export function Hero() {
                 <p className="text-xs text-slate-500 font-medium">Fontes: LinkedIn, InHire, Gupy e mais</p>
               </div>
               <div>
-                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">2h</p>
+                <p className="text-2xl font-bold text-slate-900 tracking-tight font-mono">1h</p>
                 <p className="text-xs text-slate-500 font-medium">Intervalo entre coletas</p>
               </div>
               <div>

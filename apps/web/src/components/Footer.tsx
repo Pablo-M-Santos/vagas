@@ -12,12 +12,12 @@ export function Footer() {
               <span>DevScout</span>
             </div>
             <p className="text-xs text-slate-500 max-w-md leading-relaxed">
-              Coleta automática de vagas remotas de estágio, júnior e pleno no
-              LinkedIn e no InHire, com alertas no Telegram e catálogo web.
+              Coleta automática de vagas remotas de estágio, júnior e pleno em
+              6 fontes, com alertas no Telegram e catálogo web.
             </p>
             <div className="text-[11px] font-mono text-blue-600 flex items-center gap-1.5 pt-1">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              COLETA A CADA 2H • LINKEDIN + INHIRE
+              COLETA A CADA 1H • 6 FONTES
             </div>
           </div>
 
@@ -94,8 +94,8 @@ export function Footer() {
         <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 font-mono">
           <p>© 2025-2026 DevScout. Projeto de código aberto e gratuito.</p>
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
-            <span>FONTES: LINKEDIN + INHIRE</span>
-            <span>COLETA: A CADA 2H</span>
+            <span>FONTES: 6 PLATAFORMAS</span>
+            <span>COLETA: A CADA 1H</span>
           </div>
         </div>
       </div>

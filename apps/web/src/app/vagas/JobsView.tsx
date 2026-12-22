@@ -106,7 +106,7 @@ export function JobsView({ initial }: { initial: JobsInitialData }) {
             100% remoto · Brasil
           </li>
           <li className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 ring-1 ring-inset ring-line">
-            Atualiza a cada 2 horas
+            Atualiza de hora em hora
           </li>
         </ul>
 
