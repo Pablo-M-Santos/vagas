@@ -100,13 +100,13 @@ export function LiveRadarSection({ initialJobs }: LiveRadarSectionProps) {
               Vagas Recentes do Catálogo
             </h2>
             <p className="text-sm text-slate-500 mt-1">
-              Vagas mais recentes coletadas do LinkedIn e do InHire, atualizadas a cada 2 horas.
+              Vagas mais recentes coletadas das 6 fontes, atualizadas de hora em hora.
             </p>
           </div>
 
           <div className="flex items-center gap-1.5 text-xs text-blue-700 font-mono bg-blue-50 px-3 py-1.5 rounded-full border border-blue-200 self-start md:self-auto">
             <span className="h-2 w-2 rounded-full bg-blue-600 animate-pulse-subtle" />
-            <span>Coleta a cada 2h</span>
+            <span>Coleta de hora em hora</span>
           </div>
         </Reveal>
 

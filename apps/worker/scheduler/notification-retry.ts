@@ -9,9 +9,12 @@ export interface RetryFunnel {
 
 export interface NotificationRetryDeps {
   listPending: () => Promise<PendingNotificationJob[]>;
-  send: (job: PendingNotificationJob & { category?: string; seniority?: string }) => Promise<boolean>;
+  send: (job: PendingNotificationJob) => Promise<boolean>;
   markNotified: (job: PendingNotificationJob) => Promise<void>;
-  analyze: (job: PendingNotificationJob) => { category: string; seniority: string };
+  analyze: (job: PendingNotificationJob) => {
+    category: PendingNotificationJob['category'];
+    seniority: PendingNotificationJob['seniority'];
+  };
 }
 
 /**

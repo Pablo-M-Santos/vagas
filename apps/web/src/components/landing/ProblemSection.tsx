@@ -142,15 +142,15 @@ export function ProblemSection() {
                     <Check size={12} strokeWidth={3} />
                   </span>
                   <div>
-                    <strong className="text-slate-800 font-semibold">Alerta a cada coleta:</strong> A cada 2 horas, as vagas novas da rodada são enviadas ao Telegram e entram no catálogo web.
+                    <strong className="text-slate-800 font-semibold">Alerta a cada coleta:</strong> De hora em hora, as vagas novas da rodada são enviadas ao Telegram e entram no catálogo web.
                   </div>
                 </li>
               </ul>
             </div>
 
             <div className="mt-8 pt-4 border-t border-blue-200/60 flex items-center justify-between text-xs font-mono text-slate-500">
-              <span className="text-blue-700 font-semibold">FONTES: LINKEDIN + INHIRE</span>
-              <span className="font-semibold text-emerald-600">COLETA A CADA 2H</span>
+              <span className="text-blue-700 font-semibold">FONTES: 6 PLATAFORMAS</span>
+              <span className="font-semibold text-emerald-600">COLETA A CADA 1H</span>
             </div>
           </motion.div>
         </motion.div>

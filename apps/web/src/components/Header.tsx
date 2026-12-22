@@ -35,7 +35,7 @@ export function Header({ variant = 'landing' }: HeaderProps) {
 
           <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50/80 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 font-mono tracking-wide">
             <span className="h-1.5 w-1.5 rounded-full bg-blue-600 animate-pulse-subtle" />
-            COLETA A CADA 2H
+            COLETA A CADA 1H
           </div>
         </div>
 

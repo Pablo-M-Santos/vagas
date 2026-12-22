@@ -275,6 +275,11 @@ export async function runPipeline() {
         ? analysis.matchedKeywords.join(', ')
         : analysis.matchedKeywords || '';
       job.description = `[Categoria: ${analysis.category}] ${job.description || ''}`;
+      // Persiste a classificação para filtros/badges do catálogo web.
+      // O prefixo na descrição fica por compatibilidade com vagas antigas.
+      job.seniority = analysis.seniority;
+      job.category = analysis.category;
+      job.workModel = analysis.isRemote ? 'REMOTO' : null;
 
       const saveResult = await saveJob(job);
       if (saveResult === 'EXISTING') {

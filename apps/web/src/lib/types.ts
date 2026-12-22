@@ -1,3 +1,5 @@
+import type { Category, Seniority } from './classification';
+
 /** Vaga exposta para a UI (espelha o model Job do Prisma, com campos derivados). */
 export interface JobDTO {
   id: string;
@@ -12,6 +14,15 @@ export interface JobDTO {
   /** ISO 8601 ou null */
   postedAt: string | null;
   createdAt: string;
+  /** Classificação persistida pelo worker ou derivada (vaga antiga). */
+  seniority: Seniority | null;
+  category: Category | null;
+  workModel: 'REMOTO' | null;
+}
+
+/** Detalhe da vaga (drawer): card + descrição completa já limpa. */
+export interface JobDetailDTO extends JobDTO {
+  description: string;
 }
 
 export type SortKey = 'recent' | 'company' | 'title';
@@ -35,6 +46,10 @@ export interface CountOption {
 
 export interface FiltersResponse {
   companies: CountOption[];
+  platforms: CountOption[];
+  seniorities: CountOption[];
+  categories: CountOption[];
+  keywords: CountOption[];
   total: number;
 }
 

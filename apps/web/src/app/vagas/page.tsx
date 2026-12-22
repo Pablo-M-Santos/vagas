@@ -4,14 +4,14 @@ import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 import { JobsSkeleton } from '@/components/vagas/JobsSkeleton';
 import { parseJobsQuery } from '@/lib/filters';
-import { fetchCompanyOptions, fetchJobsPage } from '@/lib/jobs-query';
-import type { FiltersResponse, JobsResponse } from '@/lib/types';
+import { fetchFilterOptions, fetchJobsPage } from '@/lib/jobs-query';
+import type { JobsResponse } from '@/lib/types';
 import { JobsView, type JobsInitialData } from './JobsView';
 
 export const metadata: Metadata = {
   title: 'Vagas de TI',
   description:
-    'Vagas de TI júnior e estágio filtradas automaticamente: busque por cargo, empresa e tecnologia, e abra o anúncio completo na origem.',
+    'Vagas dev remotas de estágio, júnior e pleno da última semana, de 6 fontes: filtre por nível, área, stack, empresa e fonte, veja os detalhes e candidate-se na origem.',
 };
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -32,7 +32,7 @@ async function loadInitialData(sp: Record<string, string | string[] | undefined>
   try {
     const [page, filters] = await Promise.all([
       fetchJobsPage(input),
-      fetchCompanyOptions(input.includeOld),
+      fetchFilterOptions(input.includeOld),
     ]);
 
     const jobs: JobsResponse = {
@@ -45,12 +45,7 @@ async function loadInitialData(sp: Record<string, string | string[] | undefined>
       },
     };
 
-    const filterOptions: FiltersResponse = {
-      companies: filters,
-      total: filters.reduce((sum, company) => sum + company.count, 0),
-    };
-
-    return { jobs, filters: filterOptions };
+    return { jobs, filters };
   } catch (error) {
     console.error('[vagas/ssr]', error);
     // O client component cai no fetch da API e mostra o erro amigável.

@@ -9,7 +9,7 @@ export function StackSection() {
     {
       icon: Terminal,
       name: 'Node.js Engine',
-      desc: 'O worker que coleta e filtra as vagas a cada 2 horas, executado no GitHub Actions.',
+      desc: 'O worker que coleta e filtra as vagas de hora em hora, executado no GitHub Actions.',
       meta: 'Worker de Coleta',
     },
     {

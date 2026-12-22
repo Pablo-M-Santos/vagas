@@ -23,7 +23,7 @@ export function CallToAction() {
         {/* Subtitle */}
         <p className="text-base text-slate-600 max-w-2xl mx-auto">
           Entre no canal do Telegram para receber as vagas novas de cada coleta
-          ou explore o catálogo web, atualizado a cada 2 horas.
+          ou explore o catálogo web, atualizado de hora em hora.
         </p>
 
         {/* Ações com micro-interações de Hover e Tap */}
@@ -56,7 +56,7 @@ export function CallToAction() {
         <div className="pt-4 flex items-center justify-center gap-4 text-xs font-mono text-slate-400">
           <span className="flex items-center gap-1">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-            Coleta automática a cada 2 horas
+            Coleta automática de hora em hora
           </span>
           <span>•</span>
           <span>Sem necessidade de cadastro prévio</span>

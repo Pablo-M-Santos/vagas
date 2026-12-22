@@ -14,6 +14,10 @@ export interface NormalizedJob {
   salary?: string | null;
   /** Tenant InHire que publicou a vaga (null/ausente para LinkedIn e demais fontes). */
   tenantId?: string | null;
+  /** Classificação do analyzer, persistida para filtros/badges do catálogo. */
+  seniority?: 'ESTAGIO' | 'TRAINEE' | 'JUNIOR' | 'PLENO' | null;
+  category?: 'FRONTEND' | 'BACKEND' | 'FULLSTACK' | 'MOBILE' | 'GERAL' | null;
+  workModel?: 'REMOTO' | null;
 }
 
 export interface JobPlatformAdapter {
