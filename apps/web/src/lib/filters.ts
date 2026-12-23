@@ -11,6 +11,7 @@ import {
   SENIORITIES,
   SENIORITY_LABELS,
   platformLabel,
+  stackLabel,
   type Category,
   type Seniority,
 } from './classification';
@@ -136,7 +137,7 @@ export function activeFilters(
   if (filters.platform) {
     active.push({ key: 'platform', label: 'Fonte', value: platformLabel(filters.platform) });
   }
-  if (filters.stack) active.push({ key: 'stack', label: 'Stack', value: filters.stack });
+  if (filters.stack) active.push({ key: 'stack', label: 'Stack', value: stackLabel(filters.stack) });
   if (filters.company) active.push({ key: 'company', label: 'Empresa', value: filters.company });
   if (filters.sort !== 'recent') active.push({ key: 'sort', label: 'Ordenação', value: filters.sort });
   if (filters.includeOld) {

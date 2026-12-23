@@ -7,13 +7,13 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: NextRequest): Promise<NextResponse> {
   try {
     const input = parseJobsQuery(request.nextUrl.searchParams);
-    const { jobs, total } = await fetchJobsPage(input);
+    const { jobs, total, page } = await fetchJobsPage(input);
 
     const payload: JobsResponse = {
       data: jobs,
       meta: {
         total,
-        page: input.page,
+        page,
         pageSize: input.pageSize,
         pages: Math.max(1, Math.ceil(total / input.pageSize)),
       },

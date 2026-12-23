@@ -9,7 +9,11 @@ import {
   buildFoldCte,
   buildJobsSql,
   buildJobsWhere,
+  categorySql,
   foldChain,
+  parseClassificationColumns,
+  senioritySql,
+  stackPattern,
   parseJobsQuery,
   splitPairs,
 } from '../jobs-query';
@@ -151,14 +155,14 @@ describe('buildJobsWhere', () => {
     expect(where.sql).toContain('COALESCE(seniority, CASE');
     expect(where.sql).toContain('platform = ?');
     expect(where.sql).toContain('COALESCE(category, CASE');
-    expect(where.sql).toContain('lower(matchedKeywords) LIKE ?');
-    expect(where.values).toEqual(['PLENO', 'GUPY', 'BACKEND', '%java%', '\\']);
+    expect(where.sql).toContain('matchedKeywords');
+    expect(where.values).toEqual(['PLENO', 'GUPY', 'BACKEND', '%,java,%', '\\']);
   });
 
   it('combina busca e empresa com AND', () => {
     const where = buildJobsWhere({ q: 'java', company: 'CI&T', includeOld: true });
     expect(where.sql).toContain(' AND ');
-    expect(where.values).toEqual(['%java%', '\\', 'CI&T']);
+    expect(where.values).toEqual(['% java %', '\\', 'CI&T']);
   });
 });
 
@@ -199,8 +203,8 @@ describe('buildJobsSql / buildCountSql', () => {
   it('conta com os mesmos filtros da listagem', () => {
     const count = buildCountSql({ q: 'java', company: 'CI&T', includeOld: true });
     expect(count.sql).toContain('COUNT(*) AS total');
-    expect(count.sql).toContain('_f1 LIKE ?');
-    expect(count.values).toEqual(['%java%', '\\', 'CI&T']);
+    expect(count.sql).toContain('replace(_f1');
+    expect(count.values).toEqual(['% java %', '\\', 'CI&T']);
   });
 
   it('contagem padrão também respeita o corte de 7 dias', () => {
@@ -230,5 +234,82 @@ describe('segurança do SQL', () => {
     expect(text).not.toContain('?');
     expect(cte.values).toHaveLength(0);
     expect(Prisma.sql`SELECT 1`.values).toHaveLength(0);
+  });
+});
+
+
+describe('colunas de classificação ausentes (produção sem migration)', () => {
+  const semColunas = { seniority: false, category: false };
+  const now = new Date('2026-12-22T12:00:00.000Z');
+
+  it('sem as colunas, a SQL de nível/área não referencia seniority/category', () => {
+    // Reproduz o incidente: com a referência, o SQLite/Turso responde
+    // "no such column: seniority" e /api/filters + filtro por nível quebram.
+    expect(senioritySql(semColunas)).not.toMatch(/\bseniority\b/);
+    expect(categorySql(semColunas)).not.toMatch(/\bcategory\b/);
+    expect(senioritySql(semColunas)).toContain("THEN 'PLENO'");
+    expect(categorySql(semColunas)).toContain("'[Categoria: BACKEND]%'");
+  });
+
+  it('com as colunas, a coluna persistida manda (COALESCE)', () => {
+    const comColunas = { seniority: true, category: true };
+    expect(senioritySql(comColunas)).toContain('COALESCE(seniority,');
+    expect(categorySql(comColunas)).toContain('COALESCE(category,');
+  });
+
+  it('buildJobsWhere sem colunas filtra nível/área só por derivação', () => {
+    const where = buildJobsWhere(
+      { seniority: 'PLENO', category: 'BACKEND', includeOld: true },
+      now,
+      semColunas,
+    );
+    expect(where.sql).not.toContain('COALESCE(seniority');
+    expect(where.sql).not.toContain('COALESCE(category');
+    expect(where.values).toEqual(['PLENO', 'BACKEND']);
+  });
+
+  it('parseClassificationColumns lê o pragma_table_info', () => {
+    expect(
+      parseClassificationColumns([{ name: 'id' }, { name: 'title' }]),
+    ).toEqual({ seniority: false, category: false });
+    expect(
+      parseClassificationColumns([
+        { name: 'id' },
+        { name: 'seniority' },
+        { name: 'category' },
+        { name: 'workModel' },
+      ]),
+    ).toEqual({ seniority: true, category: true });
+  });
+});
+
+describe('stack com match exato de token', () => {
+  it('cerca o token com vírgulas (java não casa javascript)', () => {
+    expect(stackPattern('java')).toBe('%,java,%');
+    expect(stackPattern('Java')).toBe('%,java,%');
+    expect(stackPattern('go')).toBe('%,go,%');
+    expect(stackPattern('sql')).toBe('%,sql,%');
+    expect(stackPattern('react native')).toBe('%,react native,%');
+    expect(stackPattern('c#')).toBe('%,c#,%');
+  });
+
+  it('escapa curingas do LIKE', () => {
+    expect(stackPattern('100%_x')).toBe('%,100\\%\\_x,%');
+  });
+});
+
+describe('busca com fronteira de palavra para tecnologia ambígua', () => {
+  it('java/go/sql exigem fronteira (não trazem javascript/golang/postgresql)', () => {
+    for (const term of ['java', 'go', 'sql']) {
+      const where = buildJobsWhere({ q: term, includeOld: true });
+      expect(where.values[0]).toBe(`% ${term} %`);
+      expect(where.sql).toContain('replace(_f1');
+    }
+  });
+
+  it('busca livre comum continua substring', () => {
+    const where = buildJobsWhere({ q: 'react', includeOld: true });
+    expect(where.values[0]).toBe('%react%');
+    expect(where.sql).toContain('_f1 LIKE ?');
   });
 });

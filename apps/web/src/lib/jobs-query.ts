@@ -17,7 +17,15 @@ import type {
   SortKey,
   StatsResponse,
 } from './types';
-import { classifyJob, cleanDescription } from './classification';
+import {
+  CATEGORIES,
+  PLATFORMS,
+  SENIORITIES,
+  classifyJob,
+  cleanDescription,
+  isSyntheticDescription,
+  visibleStackLabels,
+} from './classification';
 
 // Reexporta para a API e os testes continuarem importando daqui.
 export { DEFAULT_PAGE_SIZE, MAX_JOB_AGE_DAYS, MAX_PAGE_SIZE, SORT_KEYS, parseJobsQuery };
@@ -108,28 +116,150 @@ const SORT_SQL: Record<SortKey, Prisma.Sql> = {
  * Classificação efetiva no SQL: coluna persistida quando existe; vaga antiga
  * (NULL) deriva do título/prefixo da descrição, na mesma precedência do
  * analyzer. Texto fixo, sem input do usuário.
+ *
+ * ATENÇÃO (incidente 22/12/2026): em produção a migration
+ * 20261218_job_classification nunca foi aplicada ao Turso (o workflow do
+ * worker só roda `prisma generate`, não `db push`), então as colunas
+ * seniority/category NÃO existem lá. Referenciá-las quebrava /api/filters
+ * e qualquer filtro por nível/área com "no such column", enquanto a
+ * listagem sem filtro (SELECT *) funcionava. Por isso a existência das
+ * colunas é detectada (pragma_table_info) e, sem elas, a classificação é
+ * derivada do título/prefixo — o mesmo fallback que o badge já usa.
+ * Aplicar a migration continua sendo o conserto definitivo (o worker
+ * também grava nessas colunas); a web não pode ficar refém disso.
  */
-export const SENIORITY_SQL = `COALESCE(seniority, CASE
+export const SENIORITY_DERIVED_SQL = `CASE
   WHEN lower(title) LIKE '%estag%' OR lower(title) LIKE '%estág%' OR lower(title) LIKE '%intern%' THEN 'ESTAGIO'
   WHEN lower(title) LIKE '%trainee%' THEN 'TRAINEE'
   WHEN lower(title) LIKE '%pleno%' OR lower(title) LIKE '% pl %' OR lower(title) LIKE '%pl -%' OR lower(title) LIKE '%mid%' THEN 'PLENO'
   WHEN lower(title) LIKE '%junior%' OR lower(title) LIKE '%júnior%' OR lower(title) LIKE '% jr%' OR lower(title) LIKE '%entry%' THEN 'JUNIOR'
-END)`;
+END`;
 
-export const CATEGORY_SQL = `COALESCE(category, CASE
+export const CATEGORY_DERIVED_SQL = `CASE
   WHEN description LIKE '[Categoria: FRONTEND]%' THEN 'FRONTEND'
   WHEN description LIKE '[Categoria: BACKEND]%' THEN 'BACKEND'
   WHEN description LIKE '[Categoria: FULLSTACK]%' THEN 'FULLSTACK'
   WHEN description LIKE '[Categoria: MOBILE]%' THEN 'MOBILE'
   WHEN description LIKE '[Categoria: GERAL]%' THEN 'GERAL'
-END)`;
+  WHEN lower(title) LIKE '%mobile%' THEN 'MOBILE'
+  WHEN lower(title) LIKE '%fullstack%' OR lower(title) LIKE '%full-stack%' OR lower(title) LIKE '%full stack%' THEN 'FULLSTACK'
+  WHEN lower(title) LIKE '%frontend%' OR lower(title) LIKE '%front-end%' THEN 'FRONTEND'
+  WHEN lower(title) LIKE '%backend%' OR lower(title) LIKE '%back-end%' THEN 'BACKEND'
+END`;
+
+export interface ClassificationColumns {
+  seniority: boolean;
+  category: boolean;
+}
+
+/** Padrão otimista (schema completo); a detecção em runtime corrige. */
+export const CLASSIFICATION_COLUMNS_PRESENT: ClassificationColumns = {
+  seniority: true,
+  category: true,
+};
+
+export function senioritySql(columns: ClassificationColumns): string {
+  return columns.seniority
+    ? `COALESCE(seniority, ${SENIORITY_DERIVED_SQL})`
+    : SENIORITY_DERIVED_SQL;
+}
+
+export function categorySql(columns: ClassificationColumns): string {
+  return columns.category
+    ? `COALESCE(category, ${CATEGORY_DERIVED_SQL})`
+    : CATEGORY_DERIVED_SQL;
+}
+
+/** Compatibilidade: expressão com as colunas persistidas. */
+export const SENIORITY_SQL = senioritySql(CLASSIFICATION_COLUMNS_PRESENT);
+export const CATEGORY_SQL = categorySql(CLASSIFICATION_COLUMNS_PRESENT);
+
+/** Lê o resultado de pragma_table_info('Job') (puro, testável). */
+export function parseClassificationColumns(
+  rows: Array<{ name: string }>,
+): ClassificationColumns {
+  const names = new Set(rows.map((row) => row.name));
+  return { seniority: names.has('seniority'), category: names.has('category') };
+}
+
+let classificationColumnsCache: {
+  promise: Promise<ClassificationColumns>;
+  detectedAt: number;
+} | null = null;
+
+/** Re-detecta a cada 5 min: aplicar a migration não exige redeploy. */
+const CLASSIFICATION_COLUMNS_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Detecta (uma vez por processo) se as colunas de classificação existem
+ * no banco conectado. Se a detecção falhar, assume que não existem: o
+ * caminho derivado funciona nos dois schemas, o outro quebra sem coluna.
+ */
+export function detectClassificationColumns(): Promise<ClassificationColumns> {
+  if (
+    classificationColumnsCache &&
+    Date.now() - classificationColumnsCache.detectedAt < CLASSIFICATION_COLUMNS_TTL_MS
+  ) {
+    return classificationColumnsCache.promise;
+  }
+  const promise = prisma
+    .$queryRaw<Array<{ name: string }>>(
+      Prisma.sql`SELECT name FROM pragma_table_info('Job')`,
+    )
+    .then((rows) => {
+      const columns = parseClassificationColumns(rows);
+      if (!columns.seniority || !columns.category) {
+        console.warn(
+          '[jobs-query] colunas de classificação ausentes no banco; ' +
+            'usando derivação por título/prefixo. Aplique a migration ' +
+            '20261218_job_classification para o conserto definitivo.',
+        );
+      }
+      return columns;
+    })
+    .catch((error: unknown) => {
+      console.error('[jobs-query] falha ao detectar colunas; usando derivação', error);
+      return { seniority: false, category: false };
+    });
+  classificationColumnsCache = { promise, detectedAt: Date.now() };
+  return promise;
+}
+
+/**
+ * Match exato de token no CSV de matchedKeywords ("java, spring"):
+ * normaliza os espaços ao redor das vírgulas e cerca com vírgulas, para
+ * stack=java não casar javascript, go não casar golang/mongodb e sql
+ * não casar postgresql. Keywords com espaço ("react native") funcionam.
+ */
+export const STACK_SQL =
+  "',' || replace(replace(lower(matchedKeywords), ' ,', ','), ', ', ',') || ','";
+
+export function stackPattern(stack: string): string {
+  return `%,${escapeLike(stack.trim().toLowerCase())},%`;
+}
+
+/**
+ * Termos de busca que são substring de outra tecnologia: buscar "java"
+ * não pode trazer vaga só de JavaScript (idem go/golang, sql/postgresql).
+ * Para esses, a busca exige fronteira de palavra; busca livre comum
+ * continua substring, como antes.
+ */
+export const WORD_BOUNDARY_SEARCH_TERMS = new Set(['java', 'go', 'sql']);
+
+/** _f1 com pontuação virando espaço, cercado de espaços p/ fronteira. */
+export const SEARCH_BOUNDARY_SQL =
+  "' ' || replace(replace(replace(replace(replace(replace(replace(_f1, ',', ' '), '.', ' '), ';', ' '), ':', ' '), '(', ' '), ')', ' '), '/', ' ') || ' '";
 
 type WhereInput = Pick<
   JobsQueryInput,
   'q' | 'company' | 'seniority' | 'platform' | 'category' | 'stack' | 'includeOld'
 >;
 
-export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prisma.Sql {
+export function buildJobsWhere(
+  input: WhereInput,
+  now: Date = new Date(),
+  columns: ClassificationColumns = CLASSIFICATION_COLUMNS_PRESENT,
+): Prisma.Sql {
   const conditions: Prisma.Sql[] = [];
 
   // Expiração visual: sem incluirAntigas, só vagas dentro do corte de idade
@@ -141,9 +271,17 @@ export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prism
   }
 
   if (input.q) {
-    const pattern = `%${escapeLike(foldAccents(input.q))}%`;
-    // ESCAPE como parâmetro: o SQLite exige uma string de exatamente 1 caractere.
-    conditions.push(Prisma.sql`_f1 LIKE ${pattern} ESCAPE ${'\\'}`);
+    const folded = foldAccents(input.q);
+    if (WORD_BOUNDARY_SEARCH_TERMS.has(folded)) {
+      const pattern = `% ${escapeLike(folded)} %`;
+      conditions.push(
+        Prisma.sql`${Prisma.raw(SEARCH_BOUNDARY_SQL)} LIKE ${pattern} ESCAPE ${'\\'}`,
+      );
+    } else {
+      const pattern = `%${escapeLike(folded)}%`;
+      // ESCAPE como parâmetro: o SQLite exige uma string de exatamente 1 caractere.
+      conditions.push(Prisma.sql`_f1 LIKE ${pattern} ESCAPE ${'\\'}`);
+    }
   }
 
   if (input.company) {
@@ -151,7 +289,7 @@ export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prism
   }
 
   if (input.seniority) {
-    conditions.push(Prisma.sql`${Prisma.raw(SENIORITY_SQL)} = ${input.seniority}`);
+    conditions.push(Prisma.sql`${Prisma.raw(senioritySql(columns))} = ${input.seniority}`);
   }
 
   if (input.platform) {
@@ -159,13 +297,12 @@ export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prism
   }
 
   if (input.category) {
-    conditions.push(Prisma.sql`${Prisma.raw(CATEGORY_SQL)} = ${input.category}`);
+    conditions.push(Prisma.sql`${Prisma.raw(categorySql(columns))} = ${input.category}`);
   }
 
   if (input.stack) {
-    const pattern = `%${escapeLike(input.stack.toLowerCase())}%`;
     conditions.push(
-      Prisma.sql`lower(matchedKeywords) LIKE ${pattern} ESCAPE ${'\\'}`,
+      Prisma.sql`${Prisma.raw(STACK_SQL)} LIKE ${stackPattern(input.stack)} ESCAPE ${'\\'}`,
     );
   }
 
@@ -173,8 +310,12 @@ export function buildJobsWhere(input: WhereInput, now: Date = new Date()): Prism
   return Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}`;
 }
 
-export function buildJobsSql(input: JobsQueryInput, now: Date = new Date()): Prisma.Sql {
-  const where = buildJobsWhere(input, now);
+export function buildJobsSql(
+  input: JobsQueryInput,
+  now: Date = new Date(),
+  columns: ClassificationColumns = CLASSIFICATION_COLUMNS_PRESENT,
+): Prisma.Sql {
+  const where = buildJobsWhere(input, now, columns);
   const offset = (input.page - 1) * input.pageSize;
 
   return Prisma.sql`${buildSource(Boolean(input.q))}
@@ -187,8 +328,9 @@ export function buildJobsSql(input: JobsQueryInput, now: Date = new Date()): Pri
 export function buildCountSql(
   input: WhereInput,
   now: Date = new Date(),
+  columns: ClassificationColumns = CLASSIFICATION_COLUMNS_PRESENT,
 ): Prisma.Sql {
-  const where = buildJobsWhere(input, now);
+  const where = buildJobsWhere(input, now, columns);
   return Prisma.sql`${buildCountSource(Boolean(input.q))} ${where}`;
 }
 
@@ -222,7 +364,7 @@ export function mapJobRow(row: JobRow): JobDTO {
     location: row.location,
     salary: null,
     jobUrl: row.jobUrl,
-    keywords: parseKeywords(row.matchedKeywords),
+    keywords: visibleStackLabels(parseKeywords(row.matchedKeywords)),
     platform: row.platform,
     postedAt: toIso(row.postedAt),
     createdAt: toIso(row.createdAt) ?? new Date().toISOString(),
@@ -230,7 +372,12 @@ export function mapJobRow(row: JobRow): JobDTO {
 }
 
 export function mapJobDetailRow(row: JobRow): JobDetailDTO {
-  return { ...mapJobRow(row), description: cleanDescription(row.description) };
+  // Descrição sintética da fonte (só título+empresa) vira vazia: o drawer
+  // mostra "a fonte não trouxe descrição completa" em vez de repetir o título.
+  const description = isSyntheticDescription(row.description, row.title, row.company)
+    ? ''
+    : cleanDescription(row.description);
+  return { ...mapJobRow(row), description };
 }
 
 /** Detalhe de uma vaga para o drawer (descrição completa, sem prefixo técnico). */
@@ -249,17 +396,28 @@ function toCount(value: unknown): number {
 export async function fetchJobsPage(input: JobsQueryInput): Promise<{
   jobs: JobDTO[];
   total: number;
+  /** Página efetivamente servida (clampada ao total de páginas). */
+  page: number;
 }> {
   const now = new Date();
-  const [countRows, rows] = await Promise.all([
-    prisma.$queryRaw<Array<{ total: unknown }>>(buildCountSql(input, now)),
-    prisma.$queryRaw<JobRow[]>(buildJobsSql(input, now)),
-  ]);
+  // Só paga a detecção quando o filtro referencia as colunas.
+  const columns =
+    input.seniority || input.category
+      ? await detectClassificationColumns()
+      : CLASSIFICATION_COLUMNS_PRESENT;
 
-  return {
-    jobs: rows.map(mapJobRow),
-    total: toCount(countRows[0]?.total),
-  };
+  const countRows = await prisma.$queryRaw<Array<{ total: unknown }>>(
+    buildCountSql(input, now, columns),
+  );
+  const total = toCount(countRows[0]?.total);
+  const pages = Math.max(1, Math.ceil(total / input.pageSize));
+  const page = Math.min(input.page, pages);
+
+  const rows = await prisma.$queryRaw<JobRow[]>(
+    buildJobsSql({ ...input, page }, now, columns),
+  );
+
+  return { jobs: rows.map(mapJobRow), total, page };
 }
 
 /**
@@ -267,6 +425,7 @@ export async function fetchJobsPage(input: JobsQueryInput): Promise<{
  * a sidebar nunca promete um filtro cuja única vaga já expirou visualmente.
  */
 export async function fetchFilterOptions(includeOld = false): Promise<FiltersResponse> {
+  const columns = await detectClassificationColumns();
   const cutoff = jobAgeCutoffIso(new Date(), MAX_JOB_AGE_DAYS);
   const ageWhere = includeOld
     ? Prisma.empty
@@ -282,8 +441,8 @@ export async function fetchFilterOptions(includeOld = false): Promise<FiltersRes
   const [companies, platforms, seniorities, categories, keywordRows] = await Promise.all([
     group(Prisma.sql`company`),
     group(Prisma.sql`platform`),
-    group(Prisma.raw(SENIORITY_SQL)),
-    group(Prisma.raw(CATEGORY_SQL)),
+    group(Prisma.raw(senioritySql(columns))),
+    group(Prisma.raw(categorySql(columns))),
     prisma.$queryRaw<Array<{ matchedKeywords: string }>>(
       Prisma.sql`SELECT matchedKeywords FROM Job ${ageWhere}`,
     ),
@@ -305,12 +464,26 @@ export async function fetchFilterOptions(includeOld = false): Promise<FiltersRes
     .slice(0, 16)
     .map(([value, count]) => ({ value, count }));
 
-  const companyOptions = toOptions(companies);
+  // Ordem estável e lógica (não por contagem): nível do menor para o
+  // maior, áreas/fontes na ordem conhecida, empresas alfabéticas.
+  const byKnownOrder = (options: CountOption[], order: string[]): CountOption[] =>
+    [...options].sort((a, b) => {
+      const indexA = order.indexOf(a.value);
+      const indexB = order.indexOf(b.value);
+      if (indexA !== -1 || indexB !== -1) {
+        return (indexA === -1 ? order.length : indexA) - (indexB === -1 ? order.length : indexB);
+      }
+      return a.value.localeCompare(b.value, 'pt-BR');
+    });
+
+  const companyOptions = toOptions(companies).sort((a, b) =>
+    a.value.localeCompare(b.value, 'pt-BR'),
+  );
   return {
     companies: companyOptions,
-    platforms: toOptions(platforms),
-    seniorities: toOptions(seniorities),
-    categories: toOptions(categories),
+    platforms: byKnownOrder(toOptions(platforms), PLATFORMS),
+    seniorities: byKnownOrder(toOptions(seniorities), SENIORITIES),
+    categories: byKnownOrder(toOptions(categories), CATEGORIES),
     keywords,
     total: companyOptions.reduce((sum, c) => sum + c.count, 0),
   };
