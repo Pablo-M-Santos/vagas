@@ -70,6 +70,7 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
         platform: job.platform,
         externalJobId: job.externalJobId,
       },
+      select: { id: true },
     });
 
     if (existing) {
@@ -93,26 +94,40 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
       ? job.matchedKeywords.join(", ")
       : job.matchedKeywords || "";
 
-    await prisma.job.create({
-      data: {
-        externalJobId: job.externalJobId,
-        platform: job.platform,
-        title: job.title,
-        company: job.company,
-        location: job.location || "Brasil",
-        jobUrl: job.jobUrl,
-        description:
-          job.description || `${job.title} na empresa ${job.company}`,
-        matchedKeywords: keywordsFormatted,
-        seniority: job.seniority ?? null,
-        category: job.category ?? null,
-        workModel: job.workModel ?? null,
-        postedAt: job.postedAt || new Date(),
-        firstSeenAt: new Date(),
-        tenantId: job.tenantId ?? null,
-        status: "NEW",
-      },
-    });
+    const baseData = {
+      externalJobId: job.externalJobId,
+      platform: job.platform,
+      title: job.title,
+      company: job.company,
+      location: job.location || "Brasil",
+      jobUrl: job.jobUrl,
+      description:
+        job.description || `${job.title} na empresa ${job.company}`,
+      matchedKeywords: keywordsFormatted,
+      postedAt: job.postedAt || new Date(),
+      firstSeenAt: new Date(),
+      tenantId: job.tenantId ?? null,
+      status: "NEW",
+    };
+    try {
+      await prisma.job.create({
+        data: {
+          ...baseData,
+          seniority: job.seniority ?? null,
+          category: job.category ?? null,
+          workModel: job.workModel ?? null,
+        },
+      });
+    } catch (error) {
+      // Banco sem a migration 20261218_job_classification (colunas
+      // seniority/category/workModel ausentes): salva sem classificação
+      // em vez de perder a vaga. A web deriva nível/área do título.
+      if (!isMissingClassificationColumn(error)) throw error;
+      console.warn(
+        "[DB] Colunas de classificação ausentes; salvando vaga sem elas.",
+      );
+      await prisma.job.create({ data: baseData as never });
+    }
 
     console.log(
       `[DB] Vaga salva com sucesso: ${job.platform}_${job.externalJobId}`,
@@ -122,6 +137,14 @@ export async function saveJob(job: NormalizedJob): Promise<SaveJobResult> {
     console.error("[DB ERROR] Erro ao salvar vaga:", error);
     return "ERROR";
   }
+}
+
+
+/** Erro de coluna de classificação inexistente (migration não aplicada). */
+function isMissingClassificationColumn(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /no such column|does not exist/i.test(message) &&
+    /seniority|category|workModel/i.test(message);
 }
 
 /** Procura a mesma vaga já catalogada por outra plataforma. */
@@ -174,6 +197,20 @@ export async function listPendingNotificationJobs(
       where: { status: "NEW", createdAt: { gte: since } },
       orderBy: { createdAt: "asc" },
       take: limit,
+      select: {
+        id: true,
+        externalJobId: true,
+        platform: true,
+        title: true,
+        company: true,
+        location: true,
+        jobUrl: true,
+        description: true,
+        matchedKeywords: true,
+        postedAt: true,
+        tenantId: true,
+        createdAt: true,
+      },
     });
     return (rows as JobRow[]).map((row) => ({
       id: row.id,
@@ -185,9 +222,9 @@ export async function listPendingNotificationJobs(
       jobUrl: row.jobUrl,
       description: row.description,
       matchedKeywords: row.matchedKeywords,
-      seniority: row.seniority as PendingNotificationJob["seniority"],
-      category: row.category as PendingNotificationJob["category"],
-      workModel: row.workModel as PendingNotificationJob["workModel"],
+      seniority: null,
+      category: null,
+      workModel: null,
       postedAt: row.postedAt,
       tenantId: row.tenantId,
       createdAt: row.createdAt,
